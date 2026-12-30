@@ -13,7 +13,7 @@ import * as logoutApi from '../functions/api/admin/logout.js';
 import * as adminConfigApi from '../functions/api/admin/config.js';
 import * as adminVotesApi from '../functions/api/admin/votes/index.js';
 import * as adminVoteIdApi from '../functions/api/admin/votes/[id].js';
-import { normalizeKey, tidyName, tidyMessage, maskName, maskedName, publicKey } from '../functions/_lib/votes.js';
+import { normalizeKey, tidyName, tidyMessage, maskName, maskedName, publicKey, parseAliases, aggregateVotes } from '../functions/_lib/votes.js';
 import { coerceSettings } from '../functions/_lib/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -734,6 +734,260 @@ async function main() {
     });
     assert.equal(res.status, 500);
     assert.equal(res.data.code, 'admin_password_missing');
+  });
+
+  console.log('\n[7] 같은 사람 합치기 (별칭 aliases)');
+
+  await test('parseAliases: "대표 = 별명1, 별명2" 형식 · 주석/빈 줄/잘못된 줄 무시 · 전각 구분자', () => {
+    const map = parseAliases(
+      '# 별칭 주석\n' +
+        '\n' +
+        '기업사장 = 기사, 사장님\n' +
+        '= 이름없음\n' +
+        '별칭 없는 줄\n' +
+        '대표 = , ,\n' +
+        'Boss＝보스 # 인라인 주석\n' +
+        '사장님 = 사장\n'
+    );
+    assert.deepEqual(map.get('기업사장'), { canonicalName: '기업사장', canonicalKey: '기업사장' });
+    assert.deepEqual(map.get('기사'), { canonicalName: '기업사장', canonicalKey: '기업사장' });
+    assert.deepEqual(map.get('사장님'), { canonicalName: '기업사장', canonicalKey: '기업사장' });
+    assert.deepEqual(map.get('사장'), { canonicalName: '기업사장', canonicalKey: '기업사장' }); // 체인도 대표 하나로
+    assert.deepEqual(map.get('보스'), { canonicalName: 'Boss', canonicalKey: 'boss' });
+    assert.deepEqual(map.get('boss'), { canonicalName: 'Boss', canonicalKey: 'boss' });
+    assert.equal(map.has('이름없음'), false);
+    assert.equal(map.has('별칭없는줄'), false);
+    // 체인: A = B, B = C → A/B/C 모두 A
+    const chain = parseAliases('A = B\nB = C');
+    for (const k of ['a', 'b', 'c']) {
+      assert.deepEqual(chain.get(k), { canonicalName: 'A', canonicalKey: 'a' });
+    }
+    // 순환 참조도 무한 루프 없이 일관된 대표로
+    const cycle = parseAliases('A = B\nB = A');
+    assert.deepEqual(cycle.get('a'), { canonicalName: 'A', canonicalKey: 'a' });
+    assert.deepEqual(cycle.get('b'), { canonicalName: 'A', canonicalKey: 'a' });
+    // 중복 별명은 먼저 적은 줄이 우선
+    const dup = parseAliases('A = X\nB = X');
+    assert.deepEqual(dup.get('x'), { canonicalName: 'A', canonicalKey: 'a' });
+    // 빈 텍스트
+    assert.equal(parseAliases('').size, 0);
+    assert.equal(parseAliases(null).size, 0);
+  });
+
+  await test('aggregateVotes: 별칭 텍스트로 대표 키에 합산 · 역할(리더/팔뤄) 분리는 유지', () => {
+    const rows = [
+      { id: 1, is_anonymous: 1, voter_name: '익명', target_role: 'leader', target_name: '기업사장', target_key: '기업사장', message: '리더 최고', created_at: '2026-12-30T00:00:01Z' },
+      { id: 2, is_anonymous: 1, voter_name: '익명', target_role: 'leader', target_name: '기사', target_key: '기사', message: '멋져요', created_at: '2026-12-30T00:00:02Z' },
+      { id: 3, is_anonymous: 1, voter_name: '익명', target_role: 'follower', target_name: '기사', target_key: '기사', message: '팔뤄도', created_at: '2026-12-30T00:00:03Z' },
+    ];
+    const agg = aggregateVotes(rows, '기업사장 = 기사');
+    assert.equal(agg.rankings.leader.length, 1);
+    assert.equal(agg.rankings.leader[0].name, '기업사장');
+    assert.equal(agg.rankings.leader[0].key, '기업사장');
+    assert.equal(agg.rankings.leader[0].count, 2);
+    assert.equal(agg.rankings.follower.length, 1);
+    assert.equal(agg.rankings.follower[0].name, '기업사장');
+    assert.equal(agg.rankings.follower[0].count, 1);
+    assert.ok(agg.messages.every((m) => m.targetKey === '기업사장' && m.targetName === '기업사장'));
+    // 별칭 없으면 기존처럼 따로 집계
+    const plain = aggregateVotes(rows, '');
+    assert.equal(plain.rankings.leader.length, 2);
+    assert.equal(plain.rankings.leader[0].count, 1);
+  });
+
+  const aliasEnv = {
+    DB: createD1(SCHEMA_PATH),
+    ADMIN_PASSWORD: 'test-pass-1234',
+    TOKEN_SECRET: 'unit-test-secret',
+  };
+  let aliasAdminCookie = '';
+  const aliasIds = [];
+
+  await test('별칭 환경 준비: 관리자 로그인 + 기업사장/기사 리더·팔뤄 표 4건', async () => {
+    const login = await call(loginApi.onRequestPost, 'POST', '/api/admin/login', {
+      env: aliasEnv,
+      body: { password: 'test-pass-1234' },
+    });
+    assert.equal(login.status, 200);
+    aliasAdminCookie = cookiePair(login);
+    const inputs = [
+      { isAnonymous: true, targetRole: 'leader', targetName: '기업사장', message: '최고의 리더!' },
+      { isAnonymous: true, targetRole: 'leader', targetName: '기사', message: '멋져요' },
+      { isAnonymous: true, targetRole: 'follower', targetName: '기업사장', message: '팔뤄로도 좋아요' },
+      { isAnonymous: true, targetRole: 'follower', targetName: '기사', message: '' },
+    ];
+    for (const body of inputs) {
+      const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', { env: aliasEnv, body });
+      assert.equal(res.status, 201);
+      aliasIds.push(res.data.vote.id);
+    }
+  });
+
+  await test('별칭 저장: PUT /api/admin/config { aliases } → 관리자 응답에 저장, 잘못된 형식 400', async () => {
+    let res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env: aliasEnv,
+      cookie: aliasAdminCookie,
+      body: { aliases: '기업사장 = 기사' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.settings.aliases, '기업사장 = 기사');
+
+    // 잘못된 타입/과도한 길이 → 400 field aliases
+    res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env: aliasEnv,
+      cookie: aliasAdminCookie,
+      body: { aliases: ['기업사장 = 기사'] },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'aliases');
+    res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env: aliasEnv,
+      cookie: aliasAdminCookie,
+      body: { aliases: '가'.repeat(4001) },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'aliases');
+    // 쿠키 없으면 401
+    res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env: aliasEnv,
+      body: { aliases: '기업사장 = 기사' },
+    });
+    assert.equal(res.status, 401);
+  });
+
+  await test('기업사장 1표 + 기사 1표 → 공개 결과에서 기●●● 2표로 합산 (리더/팔뤄 각각)', async () => {
+    const res = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env: aliasEnv });
+    assert.equal(res.status, 200);
+    const leader = res.data.rankings.leader;
+    const follower = res.data.rankings.follower;
+    assert.equal(leader.length, 1);
+    assert.equal(leader[0].nameMasked, '기●●●');
+    assert.equal(leader[0].nameFirst, '기');
+    assert.equal(leader[0].nameMaskCount, 3);
+    assert.equal(leader[0].count, 2);
+    assert.equal(leader[0].share, 100);
+    assert.equal(leader[0].key, publicKey('기업사장'));
+    assert.equal(follower.length, 1);
+    assert.equal(follower[0].nameMasked, '기●●●');
+    assert.equal(follower[0].count, 2);
+    assert.equal(follower[0].key, publicKey('기업사장'));
+    assert.deepEqual(res.data.totals, { total: 4, leader: 2, follower: 2, messages: 3 });
+    // 한 마디도 대표 닉네임 기준 마스킹 + 랭킹과 같은 익명 키로 묶인다
+    assert.equal(res.data.messages.length, 3);
+    for (const m of res.data.messages) {
+      assert.equal(m.targetNameMasked, '기●●●');
+      assert.equal(m.targetKey, publicKey('기업사장'));
+      assert.equal('targetName' in m, false);
+    }
+  });
+
+  await test('공개 GET /api/config · GET /api/results 응답에 별칭 규칙·원본 닉네임·aliases가 절대 없다', async () => {
+    const cfg = await call(configApi.onRequestGet, 'GET', '/api/config', { env: aliasEnv });
+    assert.equal(cfg.status, 200);
+    assert.equal('aliases' in cfg.data.settings, false);
+    const res = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env: aliasEnv });
+    assert.equal('aliases' in res.data.settings, false);
+    const raw = JSON.stringify(cfg.data) + '\n' + JSON.stringify(res.data);
+    for (const secret of ['기업사장', '기사', 'aliases', 'canonical', '대표']) {
+      assert.ok(!raw.includes(secret), '공개 응답 노출: ' + secret);
+    }
+  });
+
+  await test('관리자 API: 원본 표기(기사)는 그대로 + canonicalName(기업사장) 유지 · rankings는 대표로 합산', async () => {
+    const res = await call(adminVotesApi.onRequestGet, 'GET', '/api/admin/votes', {
+      env: aliasEnv,
+      cookie: aliasAdminCookie,
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.settings.aliases, '기업사장 = 기사');
+    const voteOf = (id) => res.data.votes.find((v) => v.id === id);
+    assert.equal(voteOf(aliasIds[0]).targetName, '기업사장');
+    assert.equal(voteOf(aliasIds[0]).canonicalName, '기업사장');
+    assert.equal(voteOf(aliasIds[1]).targetName, '기사');
+    assert.equal(voteOf(aliasIds[1]).canonicalName, '기업사장');
+    assert.equal(voteOf(aliasIds[2]).targetName, '기업사장');
+    assert.equal(voteOf(aliasIds[3]).targetName, '기사');
+    assert.equal(voteOf(aliasIds[3]).canonicalName, '기업사장');
+    assert.equal(res.data.votes.length, 4);
+    assert.equal(res.data.rankings.leader.length, 1);
+    assert.equal(res.data.rankings.leader[0].name, '기업사장');
+    assert.equal(res.data.rankings.leader[0].count, 2);
+    assert.equal(res.data.rankings.follower[0].name, '기업사장');
+    assert.equal(res.data.rankings.follower[0].count, 2);
+  });
+
+  await test('다중 별명(기업사장 = 기사, 사장님) + 공백/대소문자 변형 합산 + 주석/잘못된 줄 안전 무시', async () => {
+    const aliasText = [
+      '# 별칭 설정',
+      '기업사장 = 기사, 사장님',
+      '',
+      '= 기사2',
+      '잘못된 줄',
+      'Boss = 보스',
+    ].join('\n');
+    let res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env: aliasEnv,
+      cookie: aliasAdminCookie,
+      body: { aliases: aliasText },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.settings.aliases, aliasText);
+
+    const extra = [
+      { isAnonymous: true, targetRole: 'leader', targetName: ' 사장님 ', message: '' },
+      { isAnonymous: true, targetRole: 'leader', targetName: '사장님', message: '' },
+      { isAnonymous: true, targetRole: 'leader', targetName: '기업 사장', message: '' }, // 공백 변형 (이미 같은 키)
+      { isAnonymous: true, targetRole: 'leader', targetName: 'BOSS', message: '' }, // 대소문자 변형
+      { isAnonymous: true, targetRole: 'leader', targetName: '보스', message: '' },
+    ];
+    for (const body of extra) {
+      const r = await call(votesApi.onRequestPost, 'POST', '/api/votes', { env: aliasEnv, body });
+      assert.equal(r.status, 201);
+    }
+    // 리더: 기업사장 5표 (기업사장·기사·사장님·사장님·기업 사장) · Boss 2표 (BOSS·보스)
+    res = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env: aliasEnv });
+    const leader = res.data.rankings.leader;
+    assert.equal(leader.length, 2);
+    assert.equal(leader[0].nameMasked, '기●●●');
+    assert.equal(leader[0].count, 5);
+    assert.equal(leader[0].share, 71.4);
+    assert.equal(leader[0].key, publicKey('기업사장'));
+    assert.equal(leader[1].nameMasked, 'B●●●'); // 'Boss' 4글자 → 첫 글자 + 3칸
+    assert.equal(leader[1].count, 2);
+    assert.equal(leader[1].share, 28.6);
+    assert.equal(leader[1].key, publicKey('boss'));
+    // 팔뤄: 기업사장 2표 그대로
+    assert.equal(res.data.rankings.follower.length, 1);
+    assert.equal(res.data.rankings.follower[0].count, 2);
+    assert.deepEqual(res.data.totals, { total: 9, leader: 7, follower: 2, messages: 3 });
+    // 공개 응답 어디에도 원본 표기·별칭 텍스트가 없다
+    const rawResults = JSON.stringify(res.data);
+    for (const secret of ['기업사장', '기사', '사장님', '기업 사장', 'BOSS', '보스', 'Boss', 'aliases']) {
+      assert.ok(!rawResults.includes(secret), '공개 응답 노출: ' + secret);
+    }
+  });
+
+  await test('별칭을 비우면(aliases: "") 원래 표기별로 다시 따로 집계된다', async () => {
+    const res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env: aliasEnv,
+      cookie: aliasAdminCookie,
+      body: { aliases: '   ' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.settings.aliases, '');
+    const resultsRes = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env: aliasEnv });
+    const leader = resultsRes.data.rankings.leader;
+    assert.ok(leader.length > 2, '별칭 해제 후 표기별로 분리되어야 함');
+    const totalCount = leader.reduce((acc, e) => acc + e.count, 0);
+    assert.equal(totalCount, 7);
+    const admin = await call(adminVotesApi.onRequestGet, 'GET', '/api/admin/votes', {
+      env: aliasEnv,
+      cookie: aliasAdminCookie,
+    });
+    const voteJisa = admin.data.votes.find((v) => v.targetName === '기사');
+    assert.equal(voteJisa.canonicalName, '기사');
+    const voteBoss = admin.data.votes.find((v) => v.targetName === 'BOSS');
+    assert.equal(voteBoss.canonicalName, 'BOSS');
   });
 
   console.log('\n════════════════════════════════════════');

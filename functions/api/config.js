@@ -1,6 +1,6 @@
 // GET /api/config — 공개 투표 설정 + 누적 투표 수
 import { json, fail, getCookie } from '../_lib/http.js';
-import { getSettings, getVoteCount } from '../_lib/settings.js';
+import { getSettings, getVoteCount, toPublicSettings } from '../_lib/settings.js';
 
 export const VOTED_COOKIE = 'av_voted';
 
@@ -15,7 +15,7 @@ export async function onRequestGet({ request, env }) {
     const alreadyVoted = !!(request && getCookie(request, VOTED_COOKIE));
     return json({
       ok: true,
-      settings: settings,
+      settings: toPublicSettings(settings),
       totalVotes: totalVotes,
       alreadyVoted: alreadyVoted,
       serverTime: new Date().toISOString(),

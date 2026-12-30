@@ -1,7 +1,7 @@
 // PUT /api/admin/config — 투표 열기/닫기 · 행사 타이틀/부제/공지 수정
 import { json, fail, readJson } from '../../_lib/http.js';
 import { requireAdmin } from '../../_lib/auth.js';
-import { saveSettings } from '../../_lib/settings.js';
+import { saveSettings, tidyAliases, ALIASES_MAX_LENGTH } from '../../_lib/settings.js';
 import { tidyName, charLength } from '../../_lib/votes.js';
 
 function has(obj, key) {
@@ -47,6 +47,16 @@ export async function onRequestPut({ request, env }) {
     const open = strictBool(body.open);
     if (open === undefined) return fail('open 값이 올바르지 않아요.', 400, { field: 'open' });
     patch.open = open;
+  }
+  if (has(body, 'aliases')) {
+    if (body.aliases !== null && body.aliases !== undefined && typeof body.aliases !== 'string') {
+      return fail('별칭 설정 형식이 올바르지 않아요.', 400, { field: 'aliases' });
+    }
+    const aliases = tidyAliases(body.aliases);
+    if (charLength(aliases) > ALIASES_MAX_LENGTH) {
+      return fail('별칭 설정은 ' + ALIASES_MAX_LENGTH + '자까지 쓸 수 있어요.', 400, { field: 'aliases' });
+    }
+    patch.aliases = aliases;
   }
 
   if (Object.keys(patch).length === 0) {

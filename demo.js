@@ -30,7 +30,10 @@
     subtitle: '최애 리더 · 팔뤄 투표',
     notice: '',
     open: true,
+    // 같은 사람 합치기: 한 줄에 하나씩 "대표닉네임 = 별명1, 별명2" (공개 응답에는 내려보내지 않는다)
+    aliases: '',
   };
+  var ALIASES_MAX_LENGTH = 4000;
 
   var memoryState = null;
   var memoryAdmin = false;
@@ -62,6 +65,99 @@
 
   function charLength(value) {
     return Array.from(String(value === null || value === undefined ? '' : value)).length;
+  }
+
+  function tidyAliases(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map(function (line) {
+        return line.replace(/[ \t]+/g, ' ').trim();
+      })
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function toPublicSettings(settings) {
+    var src = settings || {};
+    return { title: src.title, subtitle: src.subtitle, notice: src.notice, open: src.open };
+  }
+
+  // 별칭 설정 텍스트 → 정규화 키 맵 (서버 functions/_lib/votes.js 의 parseAliases 와 같은 규칙)
+  function parseAliases(aliasText) {
+    var map = new Map();
+    var text = String(aliasText === null || aliasText === undefined ? '' : aliasText);
+    if (!text.trim()) return map;
+    var canonByKey = new Map();
+    var nameByKey = new Map();
+    var canonOrder = new Map();
+    var parent = new Map();
+    var order = 0;
+
+    text.split(/\r\n?|\n/).forEach(function (rawLine) {
+      var line = String(rawLine || '');
+      if (line.trim().charAt(0) === '#') return;
+      line = line.replace(/\s+#.*$/, '');
+      var norm = typeof line.normalize === 'function' ? line.normalize('NFKC') : line;
+      var eq = norm.indexOf('=');
+      if (eq === -1) return;
+      var canonicalName = tidyName(norm.slice(0, eq));
+      var canonicalKey = normalizeKey(canonicalName);
+      if (!canonicalKey) return;
+      if (!canonByKey.has(canonicalKey)) {
+        canonByKey.set(canonicalKey, canonicalName);
+        canonOrder.set(canonicalKey, order++);
+      }
+      if (!nameByKey.has(canonicalKey)) nameByKey.set(canonicalKey, canonicalName);
+      norm
+        .slice(eq + 1)
+        .split(',')
+        .forEach(function (part) {
+          var aliasName = tidyName(part);
+          var aliasKey = normalizeKey(aliasName);
+          if (!aliasKey || aliasKey === canonicalKey) return;
+          if (!nameByKey.has(aliasKey)) nameByKey.set(aliasKey, aliasName);
+          if (!parent.has(aliasKey)) parent.set(aliasKey, canonicalKey);
+        });
+    });
+
+    var keys = new Set();
+    canonByKey.forEach(function (_value, key) {
+      keys.add(key);
+    });
+    parent.forEach(function (value, key) {
+      keys.add(key);
+      keys.add(value);
+    });
+
+    function resolveRoot(start) {
+      var cur = start;
+      var path = [];
+      var seen = new Set();
+      while (parent.has(cur) && !seen.has(cur)) {
+        seen.add(cur);
+        path.push(cur);
+        cur = parent.get(cur);
+      }
+      if (seen.has(cur)) {
+        var cycleStart = path.indexOf(cur);
+        var cycle = cycleStart === -1 ? path : path.slice(cycleStart);
+        var best = cycle[0];
+        cycle.forEach(function (key) {
+          if (canonOrder.has(key) && (!canonOrder.has(best) || canonOrder.get(key) < canonOrder.get(best))) best = key;
+        });
+        return best;
+      }
+      return cur;
+    }
+
+    keys.forEach(function (key) {
+      var root = resolveRoot(key);
+      var canonicalName = canonByKey.get(root) || nameByKey.get(root) || root;
+      map.set(key, { canonicalName: canonicalName, canonicalKey: root });
+    });
+    return map;
   }
 
   function toBool(value, fallback) {
@@ -163,6 +259,16 @@
       if (open === undefined) return { error: makeErr(400, 'open 값이 올바르지 않아요.', { field: 'open' }) };
       patch.open = open;
     }
+    if (has(body, 'aliases')) {
+      if (body.aliases !== null && body.aliases !== undefined && typeof body.aliases !== 'string') {
+        return { error: makeErr(400, '별칭 설정 형식이 올바르지 않아요.', { field: 'aliases' }) };
+      }
+      var aliases = tidyAliases(body.aliases);
+      if (charLength(aliases) > ALIASES_MAX_LENGTH) {
+        return { error: makeErr(400, '별칭 설정은 ' + ALIASES_MAX_LENGTH + '자까지 쓸 수 있어요.', { field: 'aliases' }) };
+      }
+      patch.aliases = aliases;
+    }
     if (Object.keys(patch).length === 0) return { error: makeErr(400, '바꿀 내용이 없어요.') };
     return {
       settings: {
@@ -170,6 +276,7 @@
         subtitle: has(patch, 'subtitle') ? patch.subtitle : current.subtitle,
         notice: has(patch, 'notice') ? patch.notice : current.notice,
         open: has(patch, 'open') ? patch.open : current.open,
+        aliases: has(patch, 'aliases') ? patch.aliases : current.aliases || '',
       },
     };
   }
@@ -243,8 +350,9 @@
     });
   }
 
-  function aggregateVotes(rows) {
+  function aggregateVotes(rows, aliasText) {
     var list = (rows || []).slice().sort(compareCreatedAsc);
+    var aliasMap = parseAliases(aliasText);
     var totals = { total: 0, leader: 0, follower: 0, messages: 0 };
     var roleGroups = new Map();
     var allGroups = new Map();
@@ -253,8 +361,11 @@
 
     list.forEach(function (row, index) {
       var role = row.target_role === 'follower' ? 'follower' : 'leader';
-      var key = String(row.target_key || normalizeKey(row.target_name || ''));
-      if (!key) return;
+      var rawKey = String(row.target_key || normalizeKey(row.target_name || ''));
+      if (!rawKey) return;
+      var hit = aliasMap.get(rawKey) || null;
+      var key = hit ? hit.canonicalKey : rawKey;
+      var aliasName = hit ? hit.canonicalName : null;
       var name = String(row.target_name || '').trim();
       var hasMessage = String(row.message || '').trim() !== '';
 
@@ -264,17 +375,19 @@
 
       var gid = role + '\u0000' + key;
       if (!roleGroups.has(gid)) {
-        roleGroups.set(gid, { key: key, role: role, names: [], count: 0, firstOrder: index });
+        roleGroups.set(gid, { key: key, role: role, names: [], aliasName: null, count: 0, firstOrder: index });
       }
       var rg = roleGroups.get(gid);
       rg.names.push(name);
+      if (!rg.aliasName && aliasName) rg.aliasName = aliasName;
       rg.count += 1;
 
       if (!allGroups.has(key)) {
-        allGroups.set(key, { key: key, names: [], count: 0, leaderCount: 0, followerCount: 0, firstOrder: index });
+        allGroups.set(key, { key: key, names: [], aliasName: null, count: 0, leaderCount: 0, followerCount: 0, firstOrder: index });
       }
       var ag = allGroups.get(key);
       ag.names.push(name);
+      if (!ag.aliasName && aliasName) ag.aliasName = aliasName;
       ag.count += 1;
       if (role === 'leader') ag.leaderCount += 1;
       else ag.followerCount += 1;
@@ -283,7 +396,7 @@
     var leaderEntries = [];
     var followerEntries = [];
     roleGroups.forEach(function (group, gid) {
-      var name = pickCanonical(group.names);
+      var name = group.aliasName || pickCanonical(group.names);
       roleCanon.set(gid, name);
       var entry = { key: group.key, name: name, role: group.role, count: group.count, firstOrder: group.firstOrder };
       if (group.role === 'leader') leaderEntries.push(entry);
@@ -292,7 +405,7 @@
 
     var allEntries = [];
     allGroups.forEach(function (group, key) {
-      var name = pickCanonical(group.names);
+      var name = group.aliasName || pickCanonical(group.names);
       allCanon.set(key, name);
       allEntries.push({
         key: key,
@@ -317,9 +430,11 @@
       .map(function (row) {
         var anonymous = Number(row.is_anonymous) === 1 || row.is_anonymous === true;
         var role = row.target_role === 'follower' ? 'follower' : 'leader';
-        var key = String(row.target_key || normalizeKey(row.target_name || ''));
+        var rawKey = String(row.target_key || normalizeKey(row.target_name || ''));
+        var hit = aliasMap.get(rawKey) || null;
+        var key = hit ? hit.canonicalKey : rawKey;
         var gid = role + '\u0000' + key;
-        var targetName = roleCanon.get(gid) || allCanon.get(key) || String(row.target_name || '');
+        var targetName = roleCanon.get(gid) || allCanon.get(key) || (hit ? hit.canonicalName : String(row.target_name || ''));
         return {
           id: Number(row.id),
           voterName: anonymous ? '익명' : String(row.voter_name || '익명'),
@@ -474,6 +589,7 @@
         subtitle: DEFAULT_SETTINGS.subtitle,
         notice: DEFAULT_SETTINGS.notice,
         open: DEFAULT_SETTINGS.open,
+        aliases: DEFAULT_SETTINGS.aliases,
       },
     };
   }
@@ -490,6 +606,7 @@
         var parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.votes) && parsed.settings) {
           if (!parsed.nextId) parsed.nextId = parsed.votes.length + 1;
+          if (parsed.settings.aliases === undefined || parsed.settings.aliases === null) parsed.settings.aliases = '';
           memoryState = parsed;
           return parsed;
         }
@@ -532,7 +649,7 @@
     if (method === 'GET' && path === '/api/config') {
       return {
         ok: true,
-        settings: state.settings,
+        settings: toPublicSettings(state.settings),
         totalVotes: state.votes.length,
         alreadyVoted: isDemoVoted(),
         serverTime: nowIso(),
@@ -579,10 +696,10 @@
     }
 
     if (method === 'GET' && path === '/api/results') {
-      var aggPub = toPublicResults(aggregateVotes(state.votes));
+      var aggPub = toPublicResults(aggregateVotes(state.votes, state.settings.aliases));
       return {
         ok: true,
-        settings: state.settings,
+        settings: toPublicSettings(state.settings),
         totals: aggPub.totals,
         rankings: aggPub.rankings,
         messages: aggPub.messages,
@@ -618,8 +735,17 @@
       }
 
       if (method === 'GET' && path === '/api/admin/votes') {
-        var aggAdmin = aggregateVotes(state.votes);
-        var votes = state.votes.slice().reverse().map(mapVoteRow);
+        var aggAdmin = aggregateVotes(state.votes, state.settings.aliases);
+        var aliasMapAdmin = parseAliases(state.settings.aliases);
+        var votes = state.votes
+          .slice()
+          .reverse()
+          .map(function (row) {
+            var vote = mapVoteRow(row);
+            var hit = aliasMapAdmin.get(vote.targetKey);
+            vote.canonicalName = hit ? hit.canonicalName : vote.targetName;
+            return vote;
+          });
         return {
           ok: true,
           votes: votes,

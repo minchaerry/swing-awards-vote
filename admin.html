@@ -95,6 +95,11 @@
                 <label class="field-label" for="configNotice">공지 (비워 두면 안 보여요)</label>
                 <textarea class="text-area" id="configNotice" rows="3" maxlength="300" placeholder="예: 23:00에 투표를 마감하고 시상식이 시작돼요!"></textarea>
               </div>
+              <div class="field">
+                <label class="field-label" for="configAliases">같은 사람 합치기 (별칭)</label>
+                <textarea class="text-area text-area-aliases" id="configAliases" rows="4" maxlength="4000" placeholder="예) 기업사장 = 기사" aria-describedby="configAliasesHelp"></textarea>
+                <p class="field-help" id="configAliasesHelp">한 줄에 하나씩 "대표닉네임 = 별명1, 별명2" 형식으로 적으면 같은 사람으로 합산돼요. 예) 기업사장 = 기사<br>저장하면 바로 반영되고, 원본 투표 내역은 지워지지 않아요. 공개 결과에는 대표닉네임만 모자이크로 보여요.</p>
+              </div>
               <div id="configError" class="form-error" role="alert" hidden></div>
               <button type="submit" class="btn-primary btn-submit" id="configSaveBtn">설정 저장</button>
             </form>

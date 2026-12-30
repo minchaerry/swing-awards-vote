@@ -32,6 +32,7 @@
     els.configTitle = $('configTitle');
     els.configSubtitle = $('configSubtitle');
     els.configNotice = $('configNotice');
+    els.configAliases = $('configAliases');
     els.configError = $('configError');
     els.configSaveBtn = $('configSaveBtn');
     els.adminVoteCount = $('adminVoteCount');
@@ -194,6 +195,7 @@
     els.configTitle.value = settings.title || '';
     els.configSubtitle.value = settings.subtitle || '';
     els.configNotice.value = settings.notice || '';
+    els.configAliases.value = settings.aliases || '';
   }
 
   function render() {
@@ -234,6 +236,10 @@
         var message = v.message
           ? '<p class="admin-vote-msg">“' + A.escapeHtml(v.message) + '”</p>'
           : '<p class="no-msg">한 마디 없음</p>';
+        var aliasTag =
+          v.canonicalName && v.canonicalName !== v.targetName
+            ? ' <span class="alias-tag" title="같은 사람 합치기로 합산됨">→ ' + A.escapeHtml(v.canonicalName) + '</span>'
+            : '';
         return (
           '<li class="admin-vote">' +
           '<div class="admin-vote-top">' +
@@ -243,7 +249,7 @@
           '<span class="badge badge-' + role + '">' + roleText + '</span>' +
           '<button type="button" class="btn-delete" data-id="' + Number(v.id) + '">삭제</button>' +
           '</div>' +
-          '<div class="admin-vote-target">최애: <strong>' + A.escapeHtml(v.targetName) + '</strong></div>' +
+          '<div class="admin-vote-target">최애: <strong>' + A.escapeHtml(v.targetName) + '</strong>' + aliasTag + '</div>' +
           message +
           '</li>'
         );
@@ -288,6 +294,7 @@
     var title = els.configTitle.value.replace(/\s+/g, ' ').trim();
     var subtitle = els.configSubtitle.value.replace(/\s+/g, ' ').trim();
     var notice = els.configNotice.value.trim();
+    var aliases = els.configAliases.value.trim();
 
     if (!title) {
       showConfigError('행사 타이틀을 입력해 주세요.', els.configTitle);
@@ -301,12 +308,26 @@
       showConfigError('공지는 300자까지 쓸 수 있어요.', els.configNotice);
       return;
     }
+    if (Array.from(aliases).length > 4000) {
+      showConfigError('별칭 설정은 4000자까지 쓸 수 있어요.', els.configAliases);
+      return;
+    }
 
     state.saving = true;
     els.configSaveBtn.disabled = true;
-    A.request('PUT', '/api/admin/config', { title: title, subtitle: subtitle, notice: notice })
+    A.request('PUT', '/api/admin/config', { title: title, subtitle: subtitle, notice: notice, aliases: aliases })
       .then(function (res) {
         state.data.settings = res.settings;
+        // 별칭 저장은 관리자 목록의 '→ 대표닉네임' 표시에도 바로 반영되도록 내역을 다시 불러온다
+        return A.request('GET', '/api/admin/votes')
+          .then(function (fresh) {
+            state.data = fresh;
+          })
+          .catch(function () {
+            // 다시 불러오기에 실패해도 저장된 설정은 이미 state.data.settings에 반영됨
+          });
+      })
+      .then(function () {
         render();
         A.toast('행사 설정을 저장했어요.');
       })
@@ -319,6 +340,7 @@
         if (err && err.field === 'title') fieldEl = els.configTitle;
         else if (err && err.field === 'subtitle') fieldEl = els.configSubtitle;
         else if (err && err.field === 'notice') fieldEl = els.configNotice;
+        else if (err && err.field === 'aliases') fieldEl = els.configAliases;
         showConfigError((err && err.error) || '설정을 저장하지 못했어요.', fieldEl);
       })
       .then(function () {

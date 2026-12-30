@@ -761,6 +761,81 @@ def run_live(browser):
     page.screenshot(path=os.path.join(PREVIEWS, "preview-admin-mobile.png"), full_page=False)
     ctx.close()
 
+    # ---------- 9) 같은 사람 합치기 (별칭) — /admin 저장 → /results 합산 반영 ----------
+    c1, r1 = api("POST", "/api/votes", json={"isAnonymous": True, "targetRole": "leader", "targetName": "기업사장", "message": "늘 든든한 리더!"})
+    c2, r2 = api("POST", "/api/votes", json={"isAnonymous": True, "targetRole": "leader", "targetName": "기사", "message": "무대 위 스텝이 멋져요"})
+    check("별칭 합산 확인용 리더 표 2건 추가 201", c1 == 201 and c2 == 201, (c1, r1, c2, r2))
+
+    ctx_a, page_a, errors_a = new_page(browser, 1280, 900, 1)
+    page_a.goto(BASE + "/admin", wait_until="networkidle")
+    page_a.fill("#loginPassword", ADMIN_PW)
+    page_a.click("#loginBtn")
+    page_a.wait_for_selector("#dashboard:not([hidden])", timeout=8000)
+    page_a.wait_for_timeout(300)
+    help_text = " ".join(page_a.inner_text("#configAliasesHelp").split())
+    check(
+        "관리자 설정에 '같은 사람 합치기 (별칭)' 입력칸 + 안내 문구",
+        page_a.locator("#configAliases").is_visible()
+        and '한 줄에 하나씩 "대표닉네임 = 별명1, 별명2" 형식으로 적으면 같은 사람으로 합산돼요. 예) 기업사장 = 기사' in help_text,
+        help_text,
+    )
+
+    page_a.fill("#configAliases", "기업사장 = 기사")
+    page_a.click("#configSaveBtn")
+    page_a.wait_for_selector("#toast:not([hidden])", timeout=5000)
+    page_a.wait_for_timeout(500)
+    check("별칭 저장 토스트", "행사 설정을 저장했어요" in page_a.inner_text("#toast"), page_a.inner_text("#toast"))
+
+    admin_items = [" ".join(t.split()) for t in page_a.locator(".admin-vote").all_inner_texts()]
+    check(
+        "관리자 목록: 원본 표기('기사')는 그대로 + 작은 태그 '→ 기업사장'",
+        any("최애: 기사" in t and "→ 기업사장" in t for t in admin_items)
+        and any("최애: 기업사장" in t and "→ 기업사장" not in t for t in admin_items)
+        and page_a.locator(".admin-vote .alias-tag").count() == 1,
+        admin_items[:4],
+    )
+    check("별칭 저장 후 원본 투표 행은 지워지지 않음 (내역 14건)", page_a.locator(".admin-vote").count() == 14 and page_a.inner_text("#adminVoteCount") == "14", page_a.inner_text("#adminVoteCount"))
+    check("관리자 KPI 총 14 / 리더 9", page_a.inner_text("#adminKpiTotal") == "14" and page_a.inner_text("#adminKpiLeader") == "9")
+    page_a.screenshot(path=os.path.join(PREVIEWS, "preview-admin-desktop.png"), full_page=True)
+    check("관리자 별칭 화면 콘솔 오류 없음", len(errors_a) == 0, errors_a)
+    ctx_a.close()
+
+    raw_cfg = requests.get(BASE + "/api/config", timeout=10).text
+    check("공개 /api/config 응답에 aliases·별칭·원본 닉네임 미노출", all(s not in raw_cfg for s in ("aliases", "기업사장", "기사")))
+    raw_res = requests.get(BASE + "/api/results", timeout=10).text
+    check("공개 /api/results 원문 응답에 aliases·원본 닉네임 미노출", all(s not in raw_res for s in ("aliases", "기업사장", "기사")))
+    code, res_json = api("GET", "/api/results")
+    gear = [e for e in res_json["rankings"]["leader"] if e["nameMasked"] == "기●●●"]
+    check(
+        "별칭 합산 API: 리더 '기●●●' 1명으로 묶여 2표 (모자이크 3칸 · 익명 키)",
+        len(gear) == 1 and gear[0]["count"] == 2 and gear[0]["nameFirst"] == "기" and gear[0]["nameMaskCount"] == 3 and gear[0]["key"].startswith("c") and "name" not in gear[0],
+        gear,
+    )
+    check("별칭 합산 후에도 리더 랭킹 합계 = 9표", sum(e["count"] for e in res_json["rankings"]["leader"]) == 9 and res_json["totals"]["leader"] == 9)
+
+    ctx_r, page_r, errors_r = new_page(browser, 390, 844, 2)
+    page_r.goto(BASE + "/results", wait_until="networkidle")
+    page_r.wait_for_selector(".podium-card")
+    page_r.wait_for_timeout(350)
+    lblock = page_r.locator('.ranking-block[data-role="leader"]')
+    cards = lblock.locator(".podium-card")
+    gi_card = None
+    for i in range(cards.count()):
+        if cards.nth(i).locator(".name-first").inner_text() == "기":
+            gi_card = cards.nth(i)
+    gi_text = " ".join(gi_card.inner_text().split()) if gi_card is not None else ""
+    check(
+        "/results 리더 시상식대에 합산된 '기●●●' 2표 카드 (모자이크 3칸 · 실명 미노출)",
+        gi_card is not None and gi_card.locator(".name-mosaic i").count() == 3 and "2표" in gi_text and "기업사장" not in gi_text and "기사" not in gi_text,
+        gi_text,
+    )
+    check(
+        "/results DOM에 별칭·원본 닉네임 미노출",
+        all(n not in page_r.content() for n in ("기업사장", "기사", "aliases")),
+    )
+    check("결과 페이지 별칭 반영 화면 콘솔 오류 없음", len(errors_r) == 0, errors_r)
+    ctx_r.close()
+
 
 def run_demo(browser):
     print("\n=== [B] 미리보기(데모) 모드 — /api 가 없는 localhost ===")
@@ -818,6 +893,25 @@ def run_demo(browser):
     page.wait_for_timeout(300)
     check("데모 관리자: 아무 비밀번호나 통과 · 13건", page.locator(".admin-vote").count() == 13 and page.inner_text("#adminKpiTotal") == "13")
     check("데모 관리자에도 최애 실명 노출", "스윙보리" in page.inner_text("#adminVoteList") and "피쉬테일" in page.inner_text("#adminVoteList"))
+    # 데모에서도 별칭 합치기 동작 (스윙보리 4표 + 린디루나 2표 → 스윙보리 6표)
+    page.fill("#configAliases", "스윙보리 = 린디루나")
+    page.click("#configSaveBtn")
+    page.wait_for_selector("#toast:not([hidden])", timeout=5000)
+    page.wait_for_timeout(400)
+    demo_items = [" ".join(t.split()) for t in page.locator(".admin-vote").all_inner_texts()]
+    check("데모 관리자 목록: '린디루나' 행에 '→ 스윙보리' 태그", any("최애: 린디루나" in t and "→ 스윙보리" in t for t in demo_items), demo_items[:2])
+    page.goto(DEMO_BASE + "/results.html", wait_until="networkidle")
+    page.wait_for_selector(".podium-card")
+    page.wait_for_timeout(300)
+    lp1_text = " ".join(page.locator("#leaderPodium .podium-1").inner_text().split())
+    check(
+        "데모 결과: 별칭 합산으로 스 6표 · 85.7% (리더 7표 기준) · 린디루나 별도 후보 사라짐",
+        "6표" in lp1_text and "85.7%" in lp1_text and page.locator("#leaderPodium .podium-name .name-first").all_inner_texts() == ["스", "재"] and "스윙보리" not in page.content() and "린디루나" not in page.content(),
+        (lp1_text, page.locator("#leaderPodium .podium-name .name-first").all_inner_texts()),
+    )
+    page.goto(DEMO_BASE + "/admin.html", wait_until="networkidle")
+    page.wait_for_selector("#dashboard:not([hidden])", timeout=6000)
+    page.wait_for_timeout(200)
     page.click("#toggleOpenBtn")
     page.wait_for_function("document.getElementById('openStateText').textContent === '투표 마감됨'", timeout=5000)
     page.goto(DEMO_BASE + "/index.html", wait_until="networkidle")

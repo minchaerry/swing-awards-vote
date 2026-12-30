@@ -37,6 +37,94 @@ export function charLength(value) {
   return Array.from(String(value === null || value === undefined ? '' : value)).length;
 }
 
+// ---------- 같은 사람 합치기 (별칭) ----------
+// 별칭 설정 텍스트를 정규화 키 → { canonicalName, canonicalKey } 맵으로 바꾼다.
+// · 한 줄에 하나: "대표닉네임 = 별명1, 별명2" (전각 '='·',' 포함, 앞뒤 공백 정리)
+// · '#'으로 시작하는 주석 줄(또는 공백 뒤 # 주석)·빈 줄·'='가 없는 줄은 조용히 무시
+// · 대표닉네임 키와 모든 별명 키가 같은 canonicalKey/canonicalName을 가리킨다
+// · 체인(A = B, B = C)·중복은 하나의 대표로 합치고 순환 참조도 안전하게 처리한다
+export function parseAliases(aliasText) {
+  const map = new Map();
+  if (aliasText instanceof Map) return aliasText;
+  const text = String(aliasText === null || aliasText === undefined ? '' : aliasText);
+  if (!text.trim()) return map;
+
+  const canonByKey = new Map(); // key -> 왼쪽에 적힌 대표 표기
+  const nameByKey = new Map(); // key -> 처음 본 표기
+  const canonOrder = new Map(); // key -> 대표로 처음 선언된 순서
+  const parent = new Map(); // 별명 key -> 대표 key (먼저 적은 줄이 우선)
+  let order = 0;
+
+  text.split(/\r\n?|\n/).forEach(function (rawLine) {
+    let line = String(rawLine || '');
+    if (line.trim().charAt(0) === '#') return;
+    line = line.replace(/\s+#.*$/, '');
+    const norm = typeof line.normalize === 'function' ? line.normalize('NFKC') : line;
+    const eq = norm.indexOf('=');
+    if (eq === -1) return;
+    const canonicalName = tidyName(norm.slice(0, eq));
+    const canonicalKey = normalizeKey(canonicalName);
+    if (!canonicalKey) return;
+    if (!canonByKey.has(canonicalKey)) {
+      canonByKey.set(canonicalKey, canonicalName);
+      canonOrder.set(canonicalKey, order++);
+    }
+    if (!nameByKey.has(canonicalKey)) nameByKey.set(canonicalKey, canonicalName);
+
+    norm
+      .slice(eq + 1)
+      .split(',')
+      .forEach(function (part) {
+        const aliasName = tidyName(part);
+        const aliasKey = normalizeKey(aliasName);
+        if (!aliasKey || aliasKey === canonicalKey) return;
+        if (!nameByKey.has(aliasKey)) nameByKey.set(aliasKey, aliasName);
+        if (!parent.has(aliasKey)) parent.set(aliasKey, canonicalKey);
+      });
+  });
+
+  const keys = new Set();
+  canonByKey.forEach(function (_value, key) {
+    keys.add(key);
+  });
+  parent.forEach(function (value, key) {
+    keys.add(key);
+    keys.add(value);
+  });
+
+  function resolveRoot(start) {
+    let cur = start;
+    const path = [];
+    const seen = new Set();
+    while (parent.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      path.push(cur);
+      cur = parent.get(cur);
+    }
+    if (seen.has(cur)) {
+      // 순환 참조: 고리 안에서 가장 먼저 대표로 선언된 키를 대표로 삼는다
+      const cycleStart = path.indexOf(cur);
+      const cycle = cycleStart === -1 ? path : path.slice(cycleStart);
+      let best = cycle[0];
+      cycle.forEach(function (key) {
+        if (canonOrder.has(key) && (!canonOrder.has(best) || canonOrder.get(key) < canonOrder.get(best))) {
+          best = key;
+        }
+      });
+      return best;
+    }
+    return cur;
+  }
+
+  keys.forEach(function (key) {
+    const root = resolveRoot(key);
+    const canonicalName = canonByKey.get(root) || nameByKey.get(root) || root;
+    map.set(key, { canonicalName: canonicalName, canonicalKey: root });
+  });
+
+  return map;
+}
+
 // ---------- 공개 결과(/results)용 마스킹 ----------
 // 첫 글자만 공개하고 나머지는 글자 수만큼 모자이크 처리한다. (원본 닉네임은 응답에 넣지 않음)
 export function maskName(name) {
@@ -253,9 +341,12 @@ function buildRanking(entries, scopeTotal) {
   });
 }
 
-// rows(votes 전체, 어떤 순서든)를 받아 KPI·전체/리더/팔뤄 랭킹·한 마디 목록(최신순)을 만듭니다.
-export function aggregateVotes(rows) {
+// rows(votes 전체, 어떤 순서든)와 별칭 설정 텍스트를 받아
+// KPI·전체/리더/팔뤄 랭킹·한 마디 목록(최신순)을 만듭니다.
+// aliasText에 "대표 = 별명" 규칙이 있으면 해당 표들의 target_key를 대표(canonicalKey)로 묶어 합산합니다.
+export function aggregateVotes(rows, aliasText) {
   const list = (rows || []).slice().sort(compareCreatedAsc);
+  const aliasMap = parseAliases(aliasText);
 
   const totals = { total: 0, leader: 0, follower: 0, messages: 0 };
   const roleGroups = new Map(); // role + '\0' + key -> { key, role, names: [], count, firstOrder }
@@ -265,8 +356,12 @@ export function aggregateVotes(rows) {
 
   list.forEach(function (row, index) {
     const role = row.target_role === 'follower' ? 'follower' : 'leader';
-    const key = String(row.target_key || normalizeKey(row.target_name || ''));
-    if (!key) return;
+    const rawKey = String(row.target_key || normalizeKey(row.target_name || ''));
+    if (!rawKey) return;
+    // 별칭 규칙에 걸리면 대표 키/대표 닉네임으로 묶는다 (역할별 분리는 그대로 유지)
+    const hit = aliasMap.get(rawKey) || null;
+    const key = hit ? hit.canonicalKey : rawKey;
+    const aliasName = hit ? hit.canonicalName : null;
     const name = String(row.target_name || '').trim();
     const hasMessage = String(row.message || '').trim() !== '';
 
@@ -276,16 +371,18 @@ export function aggregateVotes(rows) {
 
     const gid = role + '\u0000' + key;
     if (!roleGroups.has(gid)) {
-      roleGroups.set(gid, { key: key, role: role, names: [], count: 0, firstOrder: index });
+      roleGroups.set(gid, { key: key, role: role, names: [], aliasName: null, count: 0, firstOrder: index });
     }
     const rg = roleGroups.get(gid);
     rg.names.push(name);
+    if (!rg.aliasName && aliasName) rg.aliasName = aliasName;
     rg.count += 1;
 
     if (!allGroups.has(key)) {
       allGroups.set(key, {
         key: key,
         names: [],
+        aliasName: null,
         count: 0,
         leaderCount: 0,
         followerCount: 0,
@@ -294,6 +391,7 @@ export function aggregateVotes(rows) {
     }
     const ag = allGroups.get(key);
     ag.names.push(name);
+    if (!ag.aliasName && aliasName) ag.aliasName = aliasName;
     ag.count += 1;
     if (role === 'leader') ag.leaderCount += 1;
     else ag.followerCount += 1;
@@ -302,7 +400,7 @@ export function aggregateVotes(rows) {
   const leaderEntries = [];
   const followerEntries = [];
   roleGroups.forEach(function (group, gid) {
-    const name = pickCanonical(group.names);
+    const name = group.aliasName || pickCanonical(group.names);
     roleCanon.set(gid, name);
     const entry = {
       key: group.key,
@@ -317,7 +415,7 @@ export function aggregateVotes(rows) {
 
   const allEntries = [];
   allGroups.forEach(function (group, key) {
-    const name = pickCanonical(group.names);
+    const name = group.aliasName || pickCanonical(group.names);
     allCanon.set(key, name);
     allEntries.push({
       key: key,
@@ -342,9 +440,12 @@ export function aggregateVotes(rows) {
     .map(function (row) {
       const anonymous = Number(row.is_anonymous) === 1 || row.is_anonymous === true;
       const role = row.target_role === 'follower' ? 'follower' : 'leader';
-      const key = String(row.target_key || normalizeKey(row.target_name || ''));
+      const rawKey = String(row.target_key || normalizeKey(row.target_name || ''));
+      const hit = aliasMap.get(rawKey) || null;
+      const key = hit ? hit.canonicalKey : rawKey;
       const gid = role + '\u0000' + key;
-      const targetName = roleCanon.get(gid) || allCanon.get(key) || String(row.target_name || '');
+      const targetName =
+        roleCanon.get(gid) || allCanon.get(key) || (hit ? hit.canonicalName : String(row.target_name || ''));
       return {
         id: Number(row.id),
         voterName: anonymous ? '익명' : String(row.voter_name || '익명'),

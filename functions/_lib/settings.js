@@ -5,7 +5,11 @@ export const DEFAULT_SETTINGS = {
   subtitle: '최애 리더 · 팔뤄 투표',
   notice: '',
   open: true,
+  // 같은 사람 합치기: 한 줄에 하나씩 "대표닉네임 = 별명1, 별명2" (관리자 전용 · 공개 응답에 절대 노출하지 않는다)
+  aliases: '',
 };
+
+export const ALIASES_MAX_LENGTH = 4000;
 
 // 예전 기본값(초기 시드) — 저장돼 있으면 공식 포스터 카피로 옮긴다.
 export const LEGACY_DEFAULTS = {
@@ -32,6 +36,32 @@ function toBool(value, fallback) {
   return fallback;
 }
 
+// 별칭 설정 문자열 정리: 줄바꿈 통일, 줄 앞뒤 공백 제거, 빈 줄/과한 빈 줄 정리, 길이 제한
+// (주석·형식 검증은 votes.js의 parseAliases가 저장 시점과 집계 시점 모두에서 처리한다)
+export function tidyAliases(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(function (line) {
+      return line.replace(/[ \t]+/g, ' ').trim();
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// 공개 응답(/api/config · /api/results)에 내려보내도 되는 설정만 골라낸다.
+// aliases에는 "기업사장 = 기사"처럼 닉네임 정체가 드러날 수 있으므로 절대 포함하지 않는다.
+export function toPublicSettings(settings) {
+  const src = settings || {};
+  return {
+    title: src.title,
+    subtitle: src.subtitle,
+    notice: src.notice,
+    open: src.open,
+  };
+}
+
 export function coerceSettings(raw) {
   const src = raw || {};
   const merged = {};
@@ -47,6 +77,7 @@ export function coerceSettings(raw) {
     subtitle: subtitle || DEFAULT_SETTINGS.subtitle,
     notice: String(merged.notice || '').trim().slice(0, 300),
     open: toBool(merged.open, true),
+    aliases: Array.from(tidyAliases(merged.aliases)).slice(0, ALIASES_MAX_LENGTH).join(''),
   };
 }
 
