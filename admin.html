@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>진행자 모드 · 2026 스윙프렌즈 연말파티 어워즈</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0F1220">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="page-admin">
+  <div id="previewBadge" class="preview-badge" hidden>미리보기 모드 · 샘플 데이터</div>
+  <div class="bg-deco" aria-hidden="true"></div>
+
+  <main class="admin-wrap">
+    <header class="admin-header">
+      <div>
+        <p class="hero-overline left">2026 SWING FRIENDS</p>
+        <h1 class="admin-title">진행자 모드</h1>
+        <p class="admin-sub" id="adminEventLine">연말파티 어워즈</p>
+      </div>
+      <nav class="admin-nav" aria-label="페이지 이동">
+        <a href="/results" class="btn-outline">결과 페이지</a>
+        <a href="/" class="btn-outline">투표 페이지</a>
+        <button type="button" class="btn-ghost" id="logoutBtn" hidden>로그아웃</button>
+      </nav>
+    </header>
+
+    <!-- 로그인 -->
+    <section class="card login-card" id="loginCard">
+      <div class="login-icon" aria-hidden="true">🔐</div>
+      <h2 class="login-title">진행자 로그인</h2>
+      <p class="login-help">투표 열기/닫기 · 행사 설정 · 투표 삭제를 하려면 비밀번호를 입력해 주세요.</p>
+      <p class="login-help login-demo" id="loginDemoHint" hidden>미리보기 모드에서는 아무 비밀번호나 입력하면 통과해요.</p>
+      <form id="loginForm" novalidate>
+        <label class="field-label" for="loginPassword">관리자 비밀번호</label>
+        <input type="password" id="loginPassword" class="text-input" placeholder="비밀번호" autocomplete="current-password">
+        <div id="loginError" class="form-error" role="alert" hidden></div>
+        <button type="submit" class="btn-primary btn-submit" id="loginBtn">로그인</button>
+      </form>
+    </section>
+
+    <!-- 대시보드 -->
+    <div id="dashboard" hidden>
+      <section class="kpi-grid kpi-grid-admin" aria-label="현재 투표 현황">
+        <div class="kpi-card kpi-total">
+          <span class="kpi-label">총 투표 수</span>
+          <strong class="kpi-value" id="adminKpiTotal">0</strong>
+          <span class="kpi-unit">표</span>
+        </div>
+        <div class="kpi-card kpi-leader">
+          <span class="kpi-label">👑 최애 리더 표</span>
+          <strong class="kpi-value" id="adminKpiLeader">0</strong>
+          <span class="kpi-unit">표</span>
+        </div>
+        <div class="kpi-card kpi-follower">
+          <span class="kpi-label">🌹 최애 팔뤄 표</span>
+          <strong class="kpi-value" id="adminKpiFollower">0</strong>
+          <span class="kpi-unit">표</span>
+        </div>
+        <div class="kpi-card kpi-messages">
+          <span class="kpi-label">💌 한 마디</span>
+          <strong class="kpi-value" id="adminKpiMessages">0</strong>
+          <span class="kpi-unit">개</span>
+        </div>
+      </section>
+
+      <div class="admin-grid">
+        <div class="admin-col">
+          <section class="card admin-card" aria-labelledby="openHeading">
+            <h2 class="admin-card-title" id="openHeading">투표 상태</h2>
+            <div class="open-row is-open" id="openBox">
+              <div class="open-info">
+                <span class="state-dot" aria-hidden="true"></span>
+                <strong id="openStateText">투표 받는 중</strong>
+                <p id="openStateHelp">참가자들이 지금 투표를 보낼 수 있어요.</p>
+              </div>
+              <button type="button" class="btn-soft" id="toggleOpenBtn">투표 닫기</button>
+            </div>
+          </section>
+
+          <section class="card admin-card" aria-labelledby="configHeading">
+            <h2 class="admin-card-title" id="configHeading">행사 설정</h2>
+            <form id="configForm" novalidate>
+              <div class="field">
+                <label class="field-label" for="configTitle">행사 타이틀</label>
+                <input type="text" class="text-input" id="configTitle" maxlength="60">
+              </div>
+              <div class="field">
+                <label class="field-label" for="configSubtitle">부제</label>
+                <input type="text" class="text-input" id="configSubtitle" maxlength="80">
+              </div>
+              <div class="field">
+                <label class="field-label" for="configNotice">공지 (비워 두면 안 보여요)</label>
+                <textarea class="text-area" id="configNotice" rows="3" maxlength="300" placeholder="예: 23:00에 투표를 마감하고 시상식이 시작돼요!"></textarea>
+              </div>
+              <div id="configError" class="form-error" role="alert" hidden></div>
+              <button type="submit" class="btn-primary btn-submit" id="configSaveBtn">설정 저장</button>
+            </form>
+          </section>
+        </div>
+
+        <div class="admin-col">
+          <section class="card admin-card votes-card" aria-labelledby="votesHeading">
+            <div class="votes-head">
+              <h2 class="admin-card-title" id="votesHeading">투표 내역 <span class="count-chip" id="adminVoteCount">0</span></h2>
+              <div class="votes-actions">
+                <button type="button" class="btn-ghost" id="adminRefreshBtn"><span class="spin-icon" aria-hidden="true">↻</span> 새로고침</button>
+                <button type="button" class="btn-soft" id="csvBtn">⬇ CSV 다운로드</button>
+              </div>
+            </div>
+            <div id="adminError" class="error-banner" role="alert" hidden></div>
+            <ul id="adminVoteList" class="admin-vote-list"></ul>
+            <div id="adminEmpty" class="empty-state" hidden>아직 들어온 투표가 없어요.</div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <footer class="results-footer">
+      <a href="/" class="text-link">투표 페이지로 →</a>
+      <p class="footnote">2026 SWING FRIENDS · 연말파티 어워즈</p>
+    </footer>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="demo.js"></script>
+  <script src="common.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

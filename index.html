@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>2026 스윙프렌즈 연말파티 어워즈 · 최애 리더 · 팔뤄 투표</title>
+  <meta name="description" content="2026 스윙프렌즈 연말파티 어워즈 — 올해의 최애 리더 · 팔뤄에게 한 표를!">
+  <meta name="theme-color" content="#0F1220">
+  <meta property="og:title" content="2026 스윙프렌즈 연말파티 어워즈">
+  <meta property="og:description" content="올해의 최애 리더 · 팔뤄에게 한 표를!">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/og-awards.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="page-vote">
+  <div id="previewBadge" class="preview-badge" hidden>미리보기 모드 · 샘플 데이터</div>
+  <div class="bg-deco" aria-hidden="true"></div>
+
+  <main class="vote-wrap">
+    <header class="hero">
+      <p class="hero-overline">2026 SWING FRIENDS</p>
+      <h1 class="hero-title" id="eventTitle">연말파티 어워즈</h1>
+      <p class="hero-subtitle" id="eventSubtitle">올해의 최애 리더 · 팔뤄 투표</p>
+      <div class="hero-stats">
+        <span class="hero-stats-text" id="voteCountText">지금까지 <strong>0</strong>표 도착</span>
+      </div>
+    </header>
+
+    <div id="noticeBanner" class="notice-banner" role="note" hidden></div>
+
+    <section class="card vote-card" id="voteSection" aria-labelledby="formHeading">
+      <h2 id="formHeading" class="sr-only">최애 리더 · 팔뤄 투표</h2>
+      <form id="voteForm" novalidate autocomplete="off">
+        <!-- 문항 1 -->
+        <div class="question" id="q1">
+          <h2 class="q-title"><span class="q-num">1.</span> 자신의 닉네임을 적어주세요!</h2>
+          <p class="q-help">익명으로 남기고 싶다면 <strong>익명</strong>을 체크해 주세요.</p>
+          <div class="choice-grid">
+            <label class="choice-card choice-nickname" for="checkNickname">
+              <input type="checkbox" id="checkNickname" class="choice-input" checked>
+              <span class="choice-box" aria-hidden="true"></span>
+              <span class="choice-text">
+                <span class="choice-title">닉네임</span>
+                <span class="choice-sub">내 닉네임으로 남기기</span>
+              </span>
+            </label>
+            <label class="choice-card choice-anon" for="checkAnon">
+              <input type="checkbox" id="checkAnon" class="choice-input">
+              <span class="choice-box" aria-hidden="true"></span>
+              <span class="choice-text">
+                <span class="choice-title">익명</span>
+                <span class="choice-sub">이름 없이 보내기</span>
+              </span>
+            </label>
+          </div>
+          <div class="field" id="nicknameField">
+            <label class="field-label sr-only" for="voterName">닉네임</label>
+            <input type="text" id="voterName" name="voterName" class="text-input" placeholder="닉네임을 적어주세요" maxlength="20" autocomplete="off" enterkeyhint="next">
+          </div>
+        </div>
+
+        <!-- 문항 2 -->
+        <div class="question" id="q2">
+          <h2 class="q-title"><span class="q-num">2.</span> 동호회 생활에서, 수업에서 혹은 소셜에서 떠오르는 나만의 최애 리더 or 팔뤄를 선정해주세요!</h2>
+          <div class="role-grid" id="roleChoices" role="radiogroup" aria-label="최애 역할 선택">
+            <label class="role-card role-leader" for="roleLeader">
+              <input type="radio" name="targetRole" id="roleLeader" value="leader" class="role-input">
+              <span class="role-icon" aria-hidden="true">👑</span>
+              <span class="role-name">리더</span>
+              <span class="role-sub">무대를 이끄는 사람</span>
+            </label>
+            <label class="role-card role-follower" for="roleFollower">
+              <input type="radio" name="targetRole" id="roleFollower" value="follower" class="role-input">
+              <span class="role-icon" aria-hidden="true">🌹</span>
+              <span class="role-name">팔뤄</span>
+              <span class="role-sub">함께 춤을 맞추는 사람</span>
+            </label>
+          </div>
+          <div class="field">
+            <label class="field-label sr-only" for="targetName">최애 닉네임</label>
+            <input type="text" id="targetName" name="targetName" class="text-input" placeholder="최애 닉네임을 적어주세요" maxlength="30" autocomplete="off" enterkeyhint="next">
+          </div>
+        </div>
+
+        <!-- 문항 3 -->
+        <div class="question" id="q3">
+          <h2 class="q-title"><span class="q-num">3.</span> 최애 리더 or 팔뤄에게 한 마디</h2>
+          <div class="field">
+            <label class="field-label sr-only" for="message">한 마디</label>
+            <textarea id="message" name="message" class="text-area" rows="4" maxlength="300" placeholder="예: 무대 위에서 제일 빛났어요! 내년에도 같이 춤춰요 🥂"></textarea>
+            <div class="char-counter" aria-live="polite"><span id="messageCount">0</span> / 300</div>
+          </div>
+        </div>
+
+        <div id="formError" class="form-error" role="alert" hidden></div>
+
+        <button type="submit" id="submitBtn" class="btn-primary btn-submit" aria-busy="false">
+          <span class="btn-label">투표 제출하기 ✨</span>
+        </button>
+      </form>
+    </section>
+
+    <section class="card done-card" id="donePanel" hidden aria-live="polite">
+      <div class="done-badge" aria-hidden="true">🥂</div>
+      <p class="done-kicker">BALLOT RECEIVED</p>
+      <h2 class="done-title">소중한 한 표, 잘 받았어요!</h2>
+      <p class="done-sub">오늘의 최애에게 마음이 전해졌어요.<br>실시간 결과에서 현재 순위를 확인해 보세요.</p>
+      <dl class="done-summary">
+        <div class="done-row">
+          <dt>보낸 사람</dt>
+          <dd id="doneVoter">—</dd>
+        </div>
+        <div class="done-row">
+          <dt>최애 구분</dt>
+          <dd><span id="doneRole" class="role-badge badge">—</span></dd>
+        </div>
+        <div class="done-row">
+          <dt>최애</dt>
+          <dd id="doneTarget">—</dd>
+        </div>
+        <div class="done-row done-row-message">
+          <dt>한 마디</dt>
+          <dd id="doneMessage">—</dd>
+        </div>
+      </dl>
+      <a class="btn-primary btn-link" href="/results" id="doneResultsLink">실시간 결과 보러 가기 →</a>
+    </section>
+
+    <section class="card closed-card" id="closedPanel" hidden>
+      <div class="closed-icon" aria-hidden="true">🌙</div>
+      <h2 class="closed-title">투표가 마감됐어요</h2>
+      <p class="closed-text" id="closedText">오늘의 최애 리더 · 팔뤄가 모두 정해졌어요. 실시간 결과에서 결산을 확인해 보세요!</p>
+      <a class="btn-primary btn-link" href="/results">실시간 결과 보러 가기 →</a>
+    </section>
+
+    <footer class="vote-footer">
+      <a href="/results" class="text-link" id="footerResultsLink">실시간 결과 보기 →</a>
+      <p class="footnote">2026 SWING FRIENDS · 연말파티 어워즈</p>
+    </footer>
+  </main>
+
+  <script src="demo.js"></script>
+  <script src="common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

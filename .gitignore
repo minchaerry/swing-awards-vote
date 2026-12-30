@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Dependencies / local build & deploy cache
+node_modules/
+.wrangler/
+__pycache__/
+
+# Local preview screenshots & test logs (not part of the public repo)
+previews/

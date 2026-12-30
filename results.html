@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>실시간 결과 · 2026 스윙프렌즈 연말파티 어워즈</title>
+  <meta name="description" content="2026 스윙프렌즈 연말파티 어워즈 — 최애 리더 · 팔뤄 실시간 투표 결과">
+  <meta name="theme-color" content="#0F1220">
+  <meta property="og:title" content="2026 스윙프렌즈 연말파티 어워즈 · 실시간 결과">
+  <meta property="og:description" content="올해의 최애 리더 · 팔뤄 투표 실시간 랭킹과 한 마디">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/og-awards.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="page-results">
+  <div id="previewBadge" class="preview-badge" hidden>미리보기 모드 · 샘플 데이터</div>
+  <div class="bg-deco" aria-hidden="true"></div>
+
+  <main class="results-wrap">
+    <header class="results-header">
+      <div class="brand-block">
+        <p class="hero-overline left">2026 SWING FRIENDS</p>
+        <h1 class="results-title" id="eventTitle">연말파티 어워즈</h1>
+        <p class="results-subtitle" id="eventSubtitle">올해의 최애 리더 · 팔뤄 투표</p>
+      </div>
+      <div class="header-controls">
+        <div class="live-row">
+          <span class="live-pill"><span class="live-dot" aria-hidden="true"></span>LIVE</span>
+          <span class="status-chip" id="voteStatusChip" hidden>투표 마감</span>
+          <span class="updated-at" id="updatedAt">불러오는 중…</span>
+        </div>
+        <div class="control-row">
+          <button type="button" class="btn-ghost" id="refreshBtn"><span class="spin-icon" aria-hidden="true">↻</span> 새로고침</button>
+          <label class="switch" for="autoRefreshToggle">
+            <input type="checkbox" id="autoRefreshToggle" checked>
+            <span class="switch-ui" aria-hidden="true"></span>
+            <span class="switch-text">10초 자동 갱신</span>
+          </label>
+          <a href="/" class="btn-outline" id="toVoteLink">투표 페이지로</a>
+        </div>
+      </div>
+    </header>
+
+    <div id="noticeBanner" class="notice-banner" role="note" hidden></div>
+    <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+
+    <section class="kpi-grid" aria-label="투표 현황">
+      <div class="kpi-card kpi-total">
+        <span class="kpi-label">총 투표 수</span>
+        <strong class="kpi-value" id="kpiTotal">0</strong>
+        <span class="kpi-unit">표</span>
+      </div>
+      <div class="kpi-card kpi-leader">
+        <span class="kpi-label">👑 최애 리더 표</span>
+        <strong class="kpi-value" id="kpiLeader">0</strong>
+        <span class="kpi-unit">표</span>
+      </div>
+      <div class="kpi-card kpi-follower">
+        <span class="kpi-label">🌹 최애 팔뤄 표</span>
+        <strong class="kpi-value" id="kpiFollower">0</strong>
+        <span class="kpi-unit">표</span>
+      </div>
+      <div class="kpi-card kpi-messages">
+        <span class="kpi-label">💌 한 마디</span>
+        <strong class="kpi-value" id="kpiMessages">0</strong>
+        <span class="kpi-unit">개</span>
+      </div>
+    </section>
+
+    <div class="tabs-row">
+      <div class="tabs" role="tablist" aria-label="결과 필터">
+        <button type="button" class="tab is-active" role="tab" aria-selected="true" data-tab="all" id="tabAll">전체</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="leader" id="tabLeader">👑 최애 리더</button>
+        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="follower" id="tabFollower">🌹 최애 팔뤄</button>
+      </div>
+    </div>
+
+    <section class="results-section" aria-labelledby="rankingHeading">
+      <div class="section-head">
+        <h2 id="rankingHeading" class="section-title">TOP 랭킹</h2>
+        <p class="section-desc" id="rankingScopeText">전체 득표 기준</p>
+      </div>
+      <div id="podium" class="podium" aria-live="polite"></div>
+      <ol id="rankList" class="rank-list" aria-label="전체 순위"></ol>
+      <div id="emptyResults" class="empty-state" hidden></div>
+    </section>
+
+    <section class="results-section" aria-labelledby="messagesHeading" id="messagesSection">
+      <div class="section-head">
+        <h2 id="messagesHeading" class="section-title">최애에게 온 한 마디</h2>
+        <span class="count-chip" id="messageCountChip">0</span>
+      </div>
+      <div id="messageFilterBar" class="filter-bar" hidden>
+        <span id="messageFilterText"></span>
+        <button type="button" class="filter-clear" id="clearFilterBtn">전체 보기 ✕</button>
+      </div>
+      <div id="messageFeed" class="message-feed"></div>
+      <div id="emptyMessages" class="empty-state" hidden>아직 도착한 한 마디가 없어요.</div>
+    </section>
+
+    <footer class="results-footer">
+      <a href="/" class="text-link">투표 페이지로 →</a>
+      <p class="footnote">2026 SWING FRIENDS · 연말파티 어워즈</p>
+    </footer>
+  </main>
+
+  <script src="demo.js"></script>
+  <script src="common.js"></script>
+  <script src="results.js"></script>
+</body>
+</html>

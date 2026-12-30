@@ -1,0 +1,567 @@
+// API 검증: 실제 Pages Functions 핸들러를 node:sqlite(D1 어댑터)로 실행
+// 실행: node tests/api.test.mjs
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createD1 } from './d1.mjs';
+
+import * as configApi from '../functions/api/config.js';
+import * as votesApi from '../functions/api/votes.js';
+import * as resultsApi from '../functions/api/results.js';
+import * as loginApi from '../functions/api/admin/login.js';
+import * as logoutApi from '../functions/api/admin/logout.js';
+import * as adminConfigApi from '../functions/api/admin/config.js';
+import * as adminVotesApi from '../functions/api/admin/votes/index.js';
+import * as adminVoteIdApi from '../functions/api/admin/votes/[id].js';
+import { normalizeKey, tidyName, tidyMessage } from '../functions/_lib/votes.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCHEMA_PATH = path.resolve(__dirname, '..', 'schema.sql');
+
+let passCount = 0;
+const failures = [];
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passCount += 1;
+    console.log('  ✔ ' + name);
+  } catch (err) {
+    failures.push({ name, err });
+    console.log('  ✘ ' + name + '\n      ' + (err && err.stack ? err.stack.split('\n').slice(0, 4).join('\n      ') : err));
+  }
+}
+
+function makeRequest(method, urlPath, options = {}) {
+  const headers = {};
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  if (options.cookie) headers.cookie = options.cookie;
+  const init = { method, headers };
+  if (options.body !== undefined) {
+    init.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+  }
+  return new Request('https://awards.test' + urlPath, init);
+}
+
+async function call(handler, method, urlPath, options = {}) {
+  const res = await handler({
+    request: makeRequest(method, urlPath, options),
+    env: options.env,
+    params: options.params || {},
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    data = text;
+  }
+  return { status: res.status, data, headers: res.headers };
+}
+
+function cookiePair(res) {
+  const raw = res.headers.get('set-cookie') || '';
+  return raw.split(';')[0];
+}
+
+async function main() {
+  console.log('\n[1] 정규화 유틸 (target_key)');
+  await test('공백을 모두 제거하고 소문자로 묶는다', () => {
+    assert.equal(normalizeKey(' 스윙 보리 '), '스윙보리');
+    assert.equal(normalizeKey('스윙보리'), '스윙보리');
+    assert.equal(normalizeKey('SWING Bori'), 'swingbori');
+    assert.equal(normalizeKey('Luna'), normalizeKey('luna'));
+    assert.equal(normalizeKey('ＬＵＮＡ'), 'luna'); // 전각 → 반각(NFKC)
+    assert.equal(normalizeKey('스윙\u200B보리'), '스윙보리'); // 제로폭 문자 제거
+  });
+  await test('tidyName / tidyMessage 정리', () => {
+    assert.equal(tidyName('  스윙   걸  '), '스윙 걸');
+    assert.equal(tidyMessage('  첫 줄  \r\n\r\n\r\n둘째 줄 \n'), '첫 줄\n\n둘째 줄');
+  });
+
+  const env = {
+    DB: createD1(SCHEMA_PATH),
+    ADMIN_PASSWORD: 'test-pass-1234',
+    TOKEN_SECRET: 'unit-test-secret',
+  };
+
+  console.log('\n[2] GET /api/config + 초기 상태');
+  await test('기본 설정과 총 투표 수 0을 돌려준다', async () => {
+    const res = await call(configApi.onRequestGet, 'GET', '/api/config', { env });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.ok, true);
+    assert.equal(res.data.settings.title, '연말파티 어워즈');
+    assert.equal(res.data.settings.subtitle, '올해의 최애 리더 · 팔뤄 투표');
+    assert.equal(res.data.settings.open, true);
+    assert.equal(res.data.settings.notice, '');
+    assert.equal(res.data.totalVotes, 0);
+  });
+  await test('빈 결과: 랭킹/메시지가 비어 있고 totals는 0', async () => {
+    const res = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.data.totals, { total: 0, leader: 0, follower: 0, messages: 0 });
+    assert.deepEqual(res.data.rankings, { all: [], leader: [], follower: [] });
+    assert.deepEqual(res.data.messages, []);
+  });
+
+  console.log('\n[3] POST /api/votes 유효성 검사');
+  await test('빈 본문 → 닉네임 오류 (field voterName)', async () => {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', { env, body: {} });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'voterName');
+    assert.equal(res.data.error, '닉네임을 적어주세요.');
+  });
+  await test('익명이 아니고 닉네임 공백만 → 400', async () => {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: false, voterName: '   ', targetRole: 'leader', targetName: '스윙보리' },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'voterName');
+  });
+  await test('닉네임 20자 초과 → 400', async () => {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: false, voterName: '가'.repeat(21), targetRole: 'leader', targetName: '스윙보리' },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'voterName');
+  });
+  await test('역할 누락/오값 → 400 targetRole', async () => {
+    let res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: true, targetRole: '', targetName: '스윙보리' },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'targetRole');
+    res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: true, targetRole: 'star', targetName: '스윙보리' },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'targetRole');
+  });
+  await test('최애 닉네임 누락/공백만 → 400 targetName', async () => {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '   ' },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'targetName');
+  });
+  await test('최애 닉네임 30자 초과 → 400 targetName', async () => {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '가'.repeat(31) },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'targetName');
+  });
+  await test('한 마디 300자 초과 → 400 message', async () => {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '스윙보리', message: '가'.repeat(301) },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'message');
+  });
+  await test('isAnonymous 이상한 값 → 400 isAnonymous', async () => {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: 'maybe', voterName: '누구', targetRole: 'leader', targetName: '스윙보리' },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'isAnonymous');
+  });
+  await test('잘못된 JSON / 배열 / 20KB 초과 본문 → 400', async () => {
+    let res = await call(votesApi.onRequestPost, 'POST', '/api/votes', { env, body: '{bad json' });
+    assert.equal(res.status, 400);
+    res = await call(votesApi.onRequestPost, 'POST', '/api/votes', { env, body: '[]' });
+    assert.equal(res.status, 400);
+    res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '스윙보리', message: 'a'.repeat(21000) },
+    });
+    assert.equal(res.status, 400);
+  });
+  await test('실패한 요청들은 DB에 저장되지 않는다 (총 0표 유지)', async () => {
+    const res = await call(configApi.onRequestGet, 'GET', '/api/config', { env });
+    assert.equal(res.data.totalVotes, 0);
+  });
+
+  console.log('\n[4] 투표 저장 · 익명/닉네임 배타성 · 정규화 집계');
+
+  const sampleVotes = [
+    // 1: 닉네임 + 리더 (앞뒤 공백 정리)
+    { voterName: '  스윙걸 ', isAnonymous: false, targetRole: 'leader', targetName: '스윙보리', message: '최고의 리더! 🥂' },
+    // 2: 익명 + 팔뤄 (닉네임을 보내도 무시되고 '익명'으로 저장돼야 함), 한 마디 없음
+    { voterName: '무시될이름', isAnonymous: true, targetRole: 'follower', targetName: '피쉬테일', message: '' },
+    // 3: 중간 공백이 있는 '스윙 보리' → 같은 target_key
+    { voterName: '재즈캣', isAnonymous: false, targetRole: 'leader', targetName: ' 스윙 보리  ', message: '리드 멋져요' },
+    // 4: 익명 + 리더 · '스윙보리' (대표 표기 2회 vs 1회)
+    { voterName: 'x', isAnonymous: true, targetRole: 'leader', targetName: '스윙보리', message: '항상 멋져요' },
+    // 5: 대소문자 다른 Lindy루나 / lindy루나 → 같은 target_key
+    { voterName: '루나', isAnonymous: false, targetRole: 'leader', targetName: 'Lindy루나', message: '같이 춤춰요' },
+    { voterName: '찰스턴', isAnonymous: false, targetRole: 'leader', targetName: 'lindy루나 ', message: '올해의 리더' },
+    // 7: 팔뤄 '피쉬 테일' (공백 차이), 한 마디 없음
+    { voterName: '익명아님', isAnonymous: false, targetRole: 'follower', targetName: '피쉬 테일', message: '' },
+    // 8: 익명 + 팔뤄 '피쉬테일'
+    { voterName: '익명투표', isAnonymous: true, targetRole: 'follower', targetName: '피쉬테일', message: '완벽한 스텝' },
+  ];
+
+  const ids = [];
+  for (let i = 0; i < sampleVotes.length; i++) {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', { env, body: sampleVotes[i] });
+    assert.equal(res.status, 201, 'vote ' + (i + 1) + ' status');
+    assert.equal(res.data.ok, true);
+    ids.push(res.data.vote.id);
+  }
+
+  await test('201 응답: 1번은 닉네임 공백 정리, 2번은 익명으로 강제 저장', async () => {
+    const row1 = await env.DB.prepare('SELECT * FROM votes WHERE id = ?').bind(ids[0]).first();
+    assert.equal(row1.voter_name, '스윙걸');
+    assert.equal(row1.is_anonymous, 0);
+    assert.equal(row1.target_key, '스윙보리');
+    const row2 = await env.DB.prepare('SELECT * FROM votes WHERE id = ?').bind(ids[1]).first();
+    assert.equal(row2.voter_name, '익명');
+    assert.equal(row2.is_anonymous, 1);
+    assert.equal(row2.target_name, '피쉬테일');
+    assert.equal(row2.target_key, '피쉬테일');
+    assert.equal(row2.message, '');
+    const row3 = await env.DB.prepare('SELECT * FROM votes WHERE id = ?').bind(ids[2]).first();
+    assert.equal(row3.target_name, '스윙 보리');
+    assert.equal(row3.target_key, '스윙보리');
+    for (const id of ids) assert.ok(Number.isInteger(id) && id > 0);
+  });
+
+  await test('GET /api/config 총투표 수 8', async () => {
+    const res = await call(configApi.onRequestGet, 'GET', '/api/config', { env });
+    assert.equal(res.data.totalVotes, 8);
+  });
+
+  let results;
+  await test('GET /api/results KPI 합계', async () => {
+    const res = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env });
+    assert.equal(res.status, 200);
+    results = res.data;
+    assert.deepEqual(results.totals, { total: 8, leader: 5, follower: 3, messages: 6 });
+  });
+
+  await test('리더 랭킹: 공백/대소문자 차이를 묶고 가장 많이 쓴 표기를 이름으로', async () => {
+    const leader = results.rankings.leader;
+    assert.equal(leader.length, 2);
+    assert.equal(leader[0].key, '스윙보리');
+    assert.equal(leader[0].name, '스윙보리'); // '스윙보리' 2회 vs '스윙 보리' 1회
+    assert.equal(leader[0].count, 3);
+    assert.equal(leader[0].share, 60);
+    assert.equal(leader[0].rank, 1);
+    assert.equal(leader[0].role, 'leader');
+    assert.equal(leader[1].key, 'lindy루나');
+    assert.equal(leader[1].name, 'Lindy루나'); // 동률 1:1 → 먼저 쓰인 표기
+    assert.equal(leader[1].count, 2);
+    assert.equal(leader[1].share, 40);
+  });
+
+  await test('팔뤄 랭킹: 공백 차이를 묶어 3표', async () => {
+    const follower = results.rankings.follower;
+    assert.equal(follower.length, 1);
+    assert.equal(follower[0].key, '피쉬테일');
+    assert.equal(follower[0].name, '피쉬테일');
+    assert.equal(follower[0].count, 3);
+    assert.equal(follower[0].share, 100);
+    assert.equal(follower[0].role, 'follower');
+  });
+
+  await test('전체 랭킹: 두 역할 합산 + 동률은 같은 순위(1,1,3) + 먼저 나온 후보가 앞', async () => {
+    const all = results.rankings.all;
+    assert.equal(all.length, 3);
+    assert.equal(all[0].key, '스윙보리');
+    assert.equal(all[0].role, 'leader');
+    assert.equal(all[0].count, 3);
+    assert.equal(all[0].share, 37.5);
+    assert.equal(all[0].rank, 1);
+    assert.equal(all[1].key, '피쉬테일');
+    assert.equal(all[1].role, 'follower');
+    assert.equal(all[1].count, 3);
+    assert.equal(all[1].share, 37.5);
+    assert.equal(all[1].rank, 1);
+    assert.equal(all[2].key, 'lindy루나');
+    assert.equal(all[2].count, 2);
+    assert.equal(all[2].share, 25);
+    assert.equal(all[2].rank, 3);
+  });
+
+  await test('한 마디 피드: 메시지 있는 표만, 최신순, 대표 표기 이름으로 표시', async () => {
+    const msgs = results.messages;
+    assert.equal(msgs.length, 6);
+    assert.deepEqual(
+      msgs.map((m) => m.id),
+      [ids[7], ids[5], ids[4], ids[3], ids[2], ids[0]]
+    );
+    // 3번 표('스윙 보리')도 대표 표기 '스윙보리'로 노출
+    const m3 = msgs.find((m) => m.id === ids[2]);
+    assert.equal(m3.targetName, '스윙보리');
+    assert.equal(m3.targetKey, '스윙보리');
+    assert.equal(m3.targetRole, 'leader');
+    assert.equal(m3.voterName, '재즈캣');
+    assert.equal(m3.isAnonymous, false);
+    // 익명 표
+    const m4 = msgs.find((m) => m.id === ids[3]);
+    assert.equal(m4.voterName, '익명');
+    assert.equal(m4.isAnonymous, true);
+    // 6번 표('lindy루나')도 대표 표기 'Lindy루나'
+    const m6 = msgs.find((m) => m.id === ids[5]);
+    assert.equal(m6.targetName, 'Lindy루나');
+    // 한 마디 없는 표(2,7번)는 메시지 피드에 없음
+    assert.ok(!msgs.some((m) => m.id === ids[1] || m.id === ids[6]));
+  });
+
+  await test('각 역할 필터 합계가 총계와 일치 (리더 5표 + 팔뤄 3표 = 8표)', () => {
+    const sum = (list) => list.reduce((acc, e) => acc + e.count, 0);
+    assert.equal(sum(results.rankings.leader), results.totals.leader);
+    assert.equal(sum(results.rankings.follower), results.totals.follower);
+    assert.equal(sum(results.rankings.all), results.totals.total);
+  });
+
+  console.log('\n[5] 관리자 인증 · 내역 · 설정 · 삭제');
+
+  let adminCookie = '';
+
+  await test('로그인: 틀린 비밀번호 401 / 빈 비밀번호 400', async () => {
+    let res = await call(loginApi.onRequestPost, 'POST', '/api/admin/login', {
+      env,
+      body: { password: 'wrong-password' },
+    });
+    assert.equal(res.status, 401);
+    assert.equal(res.data.field, 'password');
+    res = await call(loginApi.onRequestPost, 'POST', '/api/admin/login', { env, body: { password: '' } });
+    assert.equal(res.status, 400);
+  });
+
+  await test('로그인: 맞는 비밀번호 → HttpOnly · Secure · SameSite=Strict 쿠키', async () => {
+    const res = await call(loginApi.onRequestPost, 'POST', '/api/admin/login', {
+      env,
+      body: { password: 'test-pass-1234' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.ok, true);
+    const raw = res.headers.get('set-cookie') || '';
+    assert.ok(raw.includes('av_admin='));
+    assert.ok(raw.includes('HttpOnly'));
+    assert.ok(raw.includes('Secure'));
+    assert.ok(raw.includes('SameSite=Strict'));
+    adminCookie = cookiePair(res);
+    assert.ok(adminCookie.startsWith('av_admin='));
+  });
+
+  await test('관리자 내역: 쿠키 없음/위조 쿠키 → 401', async () => {
+    let res = await call(adminVotesApi.onRequestGet, 'GET', '/api/admin/votes', { env });
+    assert.equal(res.status, 401);
+    assert.equal(res.data.code, 'unauthorized');
+    res = await call(adminVotesApi.onRequestGet, 'GET', '/api/admin/votes', {
+      env,
+      cookie: 'av_admin=abc.def',
+    });
+    assert.equal(res.status, 401);
+  });
+
+  await test('관리자 내역: 8건 최신순 + 익명은 이름 대신 익명으로', async () => {
+    const res = await call(adminVotesApi.onRequestGet, 'GET', '/api/admin/votes', { env, cookie: adminCookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.votes.length, 8);
+    assert.equal(res.data.votes[0].id, ids[7]);
+    assert.equal(res.data.votes[0].isAnonymous, true);
+    assert.equal(res.data.votes[0].voterName, '익명');
+    assert.deepEqual(res.data.totals, { total: 8, leader: 5, follower: 3, messages: 6 });
+    assert.equal(res.data.settings.title, '연말파티 어워즈');
+  });
+
+  await test('설정 변경: 타이틀/부제/공지 저장 → 공개 config·results에 반영', async () => {
+    let res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env,
+      cookie: adminCookie,
+      body: {
+        title: '2026 스윙프렌즈 연말파티',
+        subtitle: '최애 리더 · 팔뤄 시상식',
+        notice: '23:00에 투표를 마감하고 시상식이 시작돼요!',
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.settings.title, '2026 스윙프렌즈 연말파티');
+    assert.equal(res.data.settings.subtitle, '최애 리더 · 팔뤄 시상식');
+    assert.equal(res.data.settings.notice, '23:00에 투표를 마감하고 시상식이 시작돼요!');
+    assert.equal(res.data.settings.open, true);
+
+    const cfg = await call(configApi.onRequestGet, 'GET', '/api/config', { env });
+    assert.equal(cfg.data.settings.title, '2026 스윙프렌즈 연말파티');
+    const resultsRes = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env });
+    assert.equal(resultsRes.data.settings.notice, '23:00에 투표를 마감하고 시상식이 시작돼요!');
+  });
+
+  await test('설정 변경: 잘못된 값들은 400', async () => {
+    let res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env,
+      cookie: adminCookie,
+      body: {},
+    });
+    assert.equal(res.status, 400);
+    res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env,
+      cookie: adminCookie,
+      body: { title: '   ' },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'title');
+    res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env,
+      cookie: adminCookie,
+      body: { title: '가'.repeat(61) },
+    });
+    assert.equal(res.status, 400);
+    res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env,
+      cookie: adminCookie,
+      body: { open: 'maybe' },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'open');
+    res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env,
+      cookie: adminCookie,
+      body: { notice: '가'.repeat(301) },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.field, 'notice');
+  });
+
+  await test('설정 변경: 쿠키 없으면 401', async () => {
+    const res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env,
+      body: { open: false },
+    });
+    assert.equal(res.status, 401);
+  });
+
+  await test('투표 닫기 → 새 투표 403 votes_closed, 결과는 계속 조회 가능', async () => {
+    let res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env,
+      cookie: adminCookie,
+      body: { open: false },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.settings.open, false);
+
+    res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '아무개', message: '닫힘 테스트' },
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.data.code, 'votes_closed');
+
+    const resultsRes = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env });
+    assert.equal(resultsRes.status, 200);
+    assert.equal(resultsRes.data.settings.open, false);
+    assert.equal(resultsRes.data.totals.total, 8);
+  });
+
+  await test('투표 다시 열기 → 새 투표 201', async () => {
+    let res = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env,
+      cookie: adminCookie,
+      body: { open: true },
+    });
+    assert.equal(res.data.settings.open, true);
+    res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env,
+      body: { voterName: '바운스', isAnonymous: false, targetRole: 'leader', targetName: '스윙보리', message: '다시 열림!' },
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.data.vote.id, 9);
+  });
+
+  await test('삭제: 쿠키 없음 401 / 잘못된 id 400 / 없는 id 404 / 성공 200', async () => {
+    let res = await call(adminVoteIdApi.onRequestDelete, 'DELETE', '/api/admin/votes/9', {
+      env,
+      params: { id: '9' },
+    });
+    assert.equal(res.status, 401);
+    res = await call(adminVoteIdApi.onRequestDelete, 'DELETE', '/api/admin/votes/abc', {
+      env,
+      cookie: adminCookie,
+      params: { id: 'abc' },
+    });
+    assert.equal(res.status, 400);
+    res = await call(adminVoteIdApi.onRequestDelete, 'DELETE', '/api/admin/votes/9999', {
+      env,
+      cookie: adminCookie,
+      params: { id: '9999' },
+    });
+    assert.equal(res.status, 404);
+
+    res = await call(adminVoteIdApi.onRequestDelete, 'DELETE', '/api/admin/votes/9', {
+      env,
+      cookie: adminCookie,
+      params: { id: '9' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.id, 9);
+
+    res = await call(adminVoteIdApi.onRequestDelete, 'DELETE', '/api/admin/votes/9', {
+      env,
+      cookie: adminCookie,
+      params: { id: '9' },
+    });
+    assert.equal(res.status, 404);
+
+    const resultsRes = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env });
+    assert.equal(resultsRes.data.totals.total, 8);
+  });
+
+  await test('로그아웃: 쿠키 삭제 헤더(Max-Age=0)', async () => {
+    const res = await call(logoutApi.onRequestPost, 'POST', '/api/admin/logout', { env, cookie: adminCookie });
+    assert.equal(res.status, 200);
+    const raw = res.headers.get('set-cookie') || '';
+    assert.ok(raw.includes('Max-Age=0'));
+    assert.ok(raw.includes('av_admin='));
+  });
+
+  console.log('\n[6] 환경 변수 누락 · 바인딩 오류');
+  await test('DB 바인딩 없음 → 공개 API 모두 500 db_not_bound', async () => {
+    const noDb = { ADMIN_PASSWORD: 'x' };
+    let res = await call(configApi.onRequestGet, 'GET', '/api/config', { env: noDb });
+    assert.equal(res.status, 500);
+    assert.equal(res.data.code, 'db_not_bound');
+    res = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env: noDb });
+    assert.equal(res.status, 500);
+    assert.equal(res.data.code, 'db_not_bound');
+    res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: noDb,
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '누구' },
+    });
+    assert.equal(res.status, 500);
+    assert.equal(res.data.code, 'db_not_bound');
+  });
+  await test('ADMIN_PASSWORD 없음 → 로그인 500 admin_password_missing', async () => {
+    const noPw = { DB: createD1(SCHEMA_PATH) };
+    const res = await call(loginApi.onRequestPost, 'POST', '/api/admin/login', {
+      env: noPw,
+      body: { password: 'anything' },
+    });
+    assert.equal(res.status, 500);
+    assert.equal(res.data.code, 'admin_password_missing');
+  });
+
+  console.log('\n════════════════════════════════════════');
+  console.log('API 테스트 결과: ' + passCount + ' 통과 · ' + failures.length + ' 실패');
+  if (failures.length > 0) {
+    console.log('실패 목록:');
+    for (const f of failures) console.log(' - ' + f.name);
+    process.exit(1);
+  }
+  console.log('ALL API TESTS PASSED');
+}
+
+main().catch((err) => {
+  console.error('UNEXPECTED ERROR', err);
+  process.exit(1);
+});

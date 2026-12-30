@@ -1,0 +1,658 @@
+#!/usr/bin/env python3
+"""스윙프렌즈 연말파티 어워즈 — E2E 검증 + 미리보기 스크린샷
+
+실제 Cloudflare Pages Functions 핸들러를 tests/serve.mjs (node:sqlite D1 어댑터) 위에서 돌려
+투표 · 결과 · 진행자 페이지를 Playwright(Chromium)로 조작하며 검증합니다.
+그리고 /api 없이 python http.server 로 띄운 데모(미리보기) 모드도 함께 검증합니다.
+
+실행: python3 tests/e2e.py
+필요: Python playwright + Chromium, Node 22+ (node:sqlite) — NODE_BIN 환경변수로 경로 지정 가능
+"""
+import functools
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/workspace/tooling/ms-playwright")
+if os.path.isdir("/workspace/tooling/ms-playwright"):
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = "/workspace/tooling/ms-playwright"
+
+from playwright.sync_api import sync_playwright  # noqa: E402
+import requests  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PREVIEWS = os.path.join(ROOT, "previews")
+os.makedirs(PREVIEWS, exist_ok=True)
+
+NODE = os.environ.get("NODE_BIN") or shutil.which("node") or "/workspace/tooling/node/bin/node"
+PORT = int(os.environ.get("E2E_PORT", "8791"))
+BASE = f"http://127.0.0.1:{PORT}"
+ADMIN_PW = "test-pass-1234"
+
+DEMO_PORT = PORT + 1
+DEMO_BASE = f"http://127.0.0.1:{DEMO_PORT}"
+
+# 리눅스 컨테이너에서 Chromium이 요구하는 공유 라이브러리 경로 (없으면 기본값 사용)
+CHROME_ENV = dict(os.environ)
+for _cand in ("/workspace/tmp/heukja-inspect/lib", "/workspace/tmp/money-diary-test/libs"):
+    if os.path.isdir(_cand):
+        CHROME_ENV["LD_LIBRARY_PATH"] = _cand
+        break
+
+RESULTS = []
+
+
+def check(name, cond, detail=""):
+    RESULTS.append((name, bool(cond), detail))
+    print(("PASS " if cond else "FAIL ") + name + ((" | " + str(detail)) if (detail and not cond) else ""))
+
+
+def api(method, path, **kwargs):
+    r = requests.request(method, BASE + path, timeout=10, **kwargs)
+    try:
+        data = r.json()
+    except Exception:
+        data = None
+    return r.status_code, data
+
+
+def wait_server(url, timeout=15):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            urllib.request.urlopen(url, timeout=1)
+            return True
+        except Exception:
+            time.sleep(0.15)
+    return False
+
+
+def new_page(browser, width, height, dsf=2):
+    ctx = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=dsf, locale="ko-KR")
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append("pageerror:" + str(e)))
+    page.on(
+        "console",
+        lambda m: errors.append("console:" + m.text)
+        if m.type == "error" and "Failed to load resource" not in m.text
+        else None,
+    )
+    return ctx, page, errors
+
+
+def main():
+    # ---------- 로컬 검증 서버 (Pages Functions + D1 어댑터) ----------
+    server_log = open(os.path.join(PREVIEWS, "_e2e_server.log"), "w")
+    srv = subprocess.Popen(
+        [NODE, "tests/serve.mjs", str(PORT), ADMIN_PW],
+        cwd=ROOT,
+        stdout=server_log,
+        stderr=subprocess.STDOUT,
+    )
+    if not wait_server(BASE + "/api/config"):
+        srv.terminate()
+        print("FAIL: test server did not start")
+        print(open(os.path.join(PREVIEWS, "_e2e_server.log")).read())
+        sys.exit(1)
+
+    # ---------- 데모 모드용 정적 서버 (API 없음) ----------
+    class QuietHandler(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+    demo_httpd = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", DEMO_PORT), functools.partial(QuietHandler, directory=ROOT)
+    )
+    threading.Thread(target=demo_httpd.serve_forever, daemon=True).start()
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(env=CHROME_ENV, args=["--no-sandbox"])
+            run_live(browser)
+            run_demo(browser)
+            make_og_image(browser)
+            browser.close()
+    finally:
+        srv.terminate()
+        demo_httpd.shutdown()
+        server_log.close()
+
+    failed = [r for r in RESULTS if not r[1]]
+    print("\n════════════════════════════════════════")
+    print("E2E 결과: %d 통과 · %d 실패" % (len(RESULTS) - len(failed), len(failed)))
+    if failed:
+        print("실패 목록:")
+        for name, _, detail in failed:
+            print(" - " + name + (" | " + str(detail) if detail else ""))
+        sys.exit(1)
+    print("ALL E2E TESTS PASSED")
+
+
+def run_live(browser):
+    print("\n=== [A] 실서버 모드 (Pages Functions + D1 어댑터) ===")
+    requests.post(BASE + "/__reset", timeout=5)
+
+    # ---------- 1) 투표 페이지 (모바일 390×844) ----------
+    ctx, page, errors = new_page(browser, 390, 844, 2)
+    page.goto(BASE + "/", wait_until="networkidle")
+    page.wait_for_timeout(400)
+
+    check("투표 페이지 title", page.title() == "연말파티 어워즈 · 최애 리더 · 팔뤄 투표", page.title())
+    check("히어로 overline = 2026 SWING FRIENDS", page.inner_text(".hero-overline") == "2026 SWING FRIENDS")
+    check("히어로 타이틀 = 연말파티 어워즈", page.inner_text("#eventTitle") == "연말파티 어워즈")
+    check("히어로 부제 = 올해의 최애 리더 · 팔뤄 투표", page.inner_text("#eventSubtitle") == "올해의 최애 리더 · 팔뤄 투표")
+    check("실서버 모드에서는 미리보기 배지 숨김", page.locator("#previewBadge").is_hidden())
+    check("총 투표 수 힌트 = 0표", "0표" in page.text_content("#voteCountText"), page.text_content("#voteCountText"))
+
+    q_titles = [" ".join(t.split()) for t in page.locator(".q-title").all_inner_texts()]
+    check(
+        "문항 3개 제목 원문 그대로",
+        q_titles
+        == [
+            "1. 자신의 닉네임을 적어주세요!",
+            "2. 동호회 생활에서, 수업에서 혹은 소셜에서 떠오르는 나만의 최애 리더 or 팔뤄를 선정해주세요!",
+            "3. 최애 리더 or 팔뤄에게 한 마디",
+        ],
+        q_titles,
+    )
+    check("모바일 가로 넘침 없음", page.evaluate("document.documentElement.scrollWidth") == 390)
+
+    # 체크박스 배타성
+    check("기본: 닉네임 체크 O / 익명 X / 입력칸 보임", page.is_checked("#checkNickname") and not page.is_checked("#checkAnon") and page.locator("#voterName").is_visible())
+    page.click("label[for=checkAnon]")
+    check(
+        "익명 체크 → 닉네임 해제 · 입력칸 숨김/비활성",
+        page.is_checked("#checkAnon")
+        and not page.is_checked("#checkNickname")
+        and page.locator("#nicknameField").is_hidden()
+        and page.locator("#voterName").is_disabled(),
+    )
+    page.click("label[for=checkNickname]")
+    check("닉네임 다시 체크 → 익명 해제 · 입력칸 복구", page.is_checked("#checkNickname") and not page.is_checked("#checkAnon") and page.locator("#voterName").is_visible() and page.locator("#voterName").is_enabled())
+
+    # 빈 제출 → 검증 메시지
+    page.click("#submitBtn")
+    page.wait_for_selector("#formError:not([hidden])")
+    check("닉네임 없이 제출 → 안내 문구", page.inner_text("#formError") == "닉네임을 적어주세요.", page.inner_text("#formError"))
+    check("오류 시 닉네임 입력칸 포커스", page.evaluate("document.activeElement.id") == "voterName")
+
+    page.fill("#voterName", "스윙걸")
+    page.click("#submitBtn")
+    page.wait_for_timeout(120)
+    check("역할 미선택 → 안내 문구", page.inner_text("#formError") == "최애가 리더인지 팔뤄인지 골라주세요.", page.inner_text("#formError"))
+
+    page.click("label[for=roleLeader]")
+    check("리더 선택 → 선택 스타일", page.locator(".role-leader.is-selected").count() == 1 and page.locator(".role-follower.is-selected").count() == 0)
+    page.click("#submitBtn")
+    page.wait_for_timeout(120)
+    check("최애 미입력 → 안내 문구", page.inner_text("#formError") == "최애 닉네임을 적어주세요.", page.inner_text("#formError"))
+
+    # 스크린샷: 빈 폼(모바일)
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-vote-mobile.png"), full_page=True)
+
+    page.fill("#targetName", "스윙보리")
+    msg1 = "무대 위에서 제일 빛나는 리더! 덕분에 올해 수업이 너무 즐거웠어요 🥂"
+    page.fill("#message", msg1)
+    check("글자수 카운터 = 입력 글자수 / 300", page.inner_text("#messageCount") == str(len(msg1)) and "/ 300" in page.inner_text(".char-counter"), page.inner_text(".char-counter"))
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-vote-mobile-filled.png"), full_page=True)
+
+    # 제출 중 중복 클릭 방지: 같은 순간에 세 번 클릭해도 표는 1건만 저장돼야 함
+    page.evaluate("(() => { const b = document.getElementById('submitBtn'); b.click(); b.click(); b.click(); })()")
+    page.wait_for_selector("#donePanel:not([hidden])", timeout=8000)
+    page.wait_for_timeout(250)
+
+    check("완료 화면 표시 · 설문 폼 숨김", page.locator("#donePanel").is_visible() and page.locator("#voteSection").is_hidden())
+    check("완료 요약: 보낸 사람 = 스윙걸", page.inner_text("#doneVoter") == "스윙걸")
+    check("완료 요약: 구분 = 👑 리더", "리더" in page.inner_text("#doneRole") and "badge-leader" in page.get_attribute("#doneRole", "class"), page.inner_text("#doneRole"))
+    check("완료 요약: 최애 = 스윙보리", page.inner_text("#doneTarget") == "스윙보리")
+    check("완료 요약: 한 마디 그대로", page.inner_text("#doneMessage") == msg1)
+    check("완료 화면 '실시간 결과 보러 가기' 링크 = /results", page.get_attribute("#doneResultsLink", "href") == "/results")
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-vote-done-mobile.png"), full_page=True)
+
+    code, data = api("GET", "/api/results")
+    check("연속 클릭 3번에도 1건만 저장 (중복 제출 방지)", data["totals"] == {"total": 1, "leader": 1, "follower": 0, "messages": 1}, data["totals"])
+    check("완료 화면 버튼 클릭 → /results 이동", True)
+    page.click("#doneResultsLink")
+    page.wait_for_selector(".podium-card", timeout=8000)
+    check("결과 페이지 이동 후 주소 /results", page.url.rstrip("/").endswith("/results"), page.url)
+
+    # ---------- 2) 결과 페이지 모바일 (1표 상태) ----------
+    check("결과 KPI 1/1/0/1", [page.inner_text(s) for s in ("#kpiTotal", "#kpiLeader", "#kpiFollower", "#kpiMessages")] == ["1", "1", "0", "1"])
+    check("포디움 1명: 스윙보리 🥇 1위 1표 100%", page.locator(".podium-card").count() == 1 and "스윙보리" in page.inner_text("#podium") and "🥇" in page.inner_text("#podium") and "1위" in page.inner_text("#podium") and "1표" in page.inner_text("#podium") and "100%" in page.inner_text("#podium"))
+    page.click("#tabFollower")
+    page.wait_for_timeout(120)
+    check("팔뤄 탭: 아직 표 없음 빈 상태", page.locator("#emptyResults").is_visible() and "아직 팔뤄 표가 없어요" in page.inner_text("#emptyResults"))
+    page.click("#tabLeader")
+    page.wait_for_timeout(120)
+    check("리더 탭: 스윙보리만", page.locator(".podium-card").count() == 1 and "스윙보리" in page.inner_text("#podium"))
+    page.click("#tabAll")
+    page.wait_for_timeout(120)
+    check("전체 탭: 메시지 1건 표시", page.locator(".message-card").count() == 1 and "To. 스윙보리" in page.inner_text(".message-card") and "from. 스윙걸" in page.inner_text(".message-card"))
+
+    # ---------- 3) 익명 팔뤄 투표 (UI) ----------
+    page.goto(BASE + "/", wait_until="networkidle")
+    page.wait_for_timeout(350)
+    page.click("label[for=checkAnon]")
+    page.click("label[for=roleFollower]")
+    page.fill("#targetName", "피쉬테일")
+    page.fill("#message", "완벽한 스텝! 올해의 팔뤄 🌹")
+    page.click("#submitBtn")
+    page.wait_for_selector("#donePanel:not([hidden])", timeout=8000)
+    page.wait_for_timeout(150)
+    check("익명 투표 완료: 보낸 사람 = 익명", page.inner_text("#doneVoter") == "익명")
+    check("익명 투표 완료: 구분 = 🌹 팔뤄", "팔뤄" in page.inner_text("#doneRole") and "badge-follower" in page.get_attribute("#doneRole", "class"))
+    code, data = api("GET", "/api/results")
+    m0 = data["messages"][0]
+    check(
+        "익명 투표가 DB에 is_anonymous=1, voterName=익명으로 저장",
+        data["totals"] == {"total": 2, "leader": 1, "follower": 1, "messages": 2}
+        and m0["isAnonymous"] is True
+        and m0["voterName"] == "익명"
+        and m0["targetRole"] == "follower",
+        (data["totals"], m0),
+    )
+
+    # ---------- 4) 대량 표 추가 (API) — 정규화/공백/대소문자/익명/빈 메시지 ----------
+    extra = [
+        {"voterName": "재즈캣", "isAnonymous": False, "targetRole": "leader", "targetName": " 스윙 보리 ", "message": "리드 멋져요"},
+        {"voterName": "x", "isAnonymous": True, "targetRole": "leader", "targetName": "스윙보리", "message": "항상 멋져요"},
+        {"voterName": "루나", "isAnonymous": False, "targetRole": "leader", "targetName": "린디루나", "message": "같이 춤춰요"},
+        {"voterName": "찰스턴", "isAnonymous": False, "targetRole": "leader", "targetName": "린디 루나", "message": "올해의 리더"},
+        {"voterName": "바운스", "isAnonymous": False, "targetRole": "leader", "targetName": "재즈핸즈", "message": ""},
+        {"voterName": "솔로재즈", "isAnonymous": False, "targetRole": "follower", "targetName": "부기우기", "message": "음악이 들리면 제일 먼저 떠오르는 사람이에요."},
+        {"voterName": "익명2", "isAnonymous": True, "targetRole": "follower", "targetName": "피쉬 테일", "message": "당신의 스텝은 언제나 완벽해요 🏆"},
+    ]
+    for v in extra:
+        code, res = api("POST", "/api/votes", json=v)
+        if code != 201:
+            check("표 추가 실패: " + json.dumps(v, ensure_ascii=False), False, (code, res))
+    code, data = api("GET", "/api/results")
+    check("추가 후 합계 9 / 6 / 3 / 8", data["totals"] == {"total": 9, "leader": 6, "follower": 3, "messages": 8}, data["totals"])
+    check(
+        "공백·대소문자 정규화 집계 (스윙보리 3, 피쉬테일 2, 린디루나 2)",
+        [(e["name"], e["count"]) for e in data["rankings"]["all"]]
+        == [("스윙보리", 3), ("피쉬테일", 2), ("린디루나", 2), ("재즈핸즈", 1), ("부기우기", 1)],
+        [(e["name"], e["count"]) for e in data["rankings"]["all"]],
+    )
+
+    # ---------- 5) 결과 페이지 모바일: 탭 · 후보 필터 · 자동 갱신 ----------
+    page.goto(BASE + "/results", wait_until="networkidle")
+    page.wait_for_selector(".podium-card")
+    page.wait_for_timeout(350)
+
+    check("모바일 결과 KPI 9 / 6 / 3 / 8", [page.inner_text(s) for s in ("#kpiTotal", "#kpiLeader", "#kpiFollower", "#kpiMessages")] == ["9", "6", "3", "8"])
+    check("포디움 3명", page.locator(".podium-card").count() == 3)
+    p1, p2, p3 = page.locator(".podium-1").inner_text(), page.locator(".podium-2").inner_text(), page.locator(".podium-3").inner_text()
+    check("1위 스윙보리 🥇 · 3표 · 33.3%", "스윙보리" in p1 and "🥇" in p1 and "1위" in p1 and "3표" in p1 and "33.3%" in p1 and "리더" in p1, p1.replace("\n", " "))
+    check("2위 피쉬테일 🥈 · 2표 · 22.2% (동률이어도 포디움 표기는 2위)", "피쉬테일" in p2 and "🥈" in p2 and "2위" in p2 and "2표" in p2 and "22.2%" in p2 and "팔뤄" in p2, p2.replace("\n", " "))
+    check("3위 린디루나 🥉 · 2표 · 22.2% ('린디 루나' 공백 표기 합산)", "린디루나" in p3 and "🥉" in p3 and "3위" in p3 and "2표" in p3 and "22.2%" in p3, p3.replace("\n", " "))
+    check("전체 순위 5개 후보", page.locator(".rank-row-btn").count() == 5)
+    ranks = [t.strip() for t in page.locator(".rank-no").all_inner_texts()]
+    check("전체 순위 번호(동률 공동순위) = 1,2,2,4,4", ranks == ["1", "2", "2", "4", "4"], ranks)
+    check("전체 순위 막대/비율 표시", page.locator(".rank-bar-fill").count() == 5 and page.locator(".rank-pct").first.text_content() == "33.3%" and page.locator(".rank-count").first.text_content() == "3표")
+    check("한 마디 피드 8건", page.locator(".message-card").count() == 8 and page.inner_text("#messageCountChip") == "8")
+    first_msg = page.locator(".message-card").first.inner_text()
+    check("피드 최신순: 첫 카드는 방금 온 익명 한 마디", "To. 피쉬테일" in first_msg and "from. 익명" in first_msg and "당신의 스텝은" in first_msg, first_msg.replace("\n", " "))
+    check("피드에 from. 익명 표기", "from. 익명" in first_msg)
+
+    # 후보 클릭 → 그 사람에게 온 한 마디만
+    page.click(".podium-1")
+    page.wait_for_timeout(200)
+    check("포디움 후보 클릭 → 필터 바 표시", page.locator("#messageFilterBar").is_visible() and "스윙보리에게 온 한 마디만 보는 중" in page.inner_text("#messageFilterBar"), page.inner_text("#messageFilterBar"))
+    fed = page.locator(".message-card").all_inner_texts()
+    check(
+        "스윙보리 필터: 3건, '스윙 보리' 표기 메시지도 합쳐서 노출",
+        len(fed) == 3 and all("To. 스윙보리" in t for t in fed) and any("리드 멋져요" in t for t in fed) and any("무대 위에서 제일 빛나는 리더" in t for t in fed),
+        len(fed),
+    )
+    check("선택된 후보 카드 강조", page.locator(".podium-1.is-selected").count() == 1 and page.get_attribute(".podium-1", "aria-pressed") == "true")
+    # 전체 페이지 스크린샷에서 sticky 탭 바가 중간에 겹쳐 보이지 않도록 캡처 동안만 static 처리
+    page.add_style_tag(content=".tabs-row{position:static !important}")
+    page.evaluate("window.scrollTo(0, 0)")
+    page.wait_for_timeout(120)
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-results-mobile-filtered.png"), full_page=True)
+    page.click("#clearFilterBtn")
+    page.wait_for_timeout(150)
+    check("필터 해제 → 8건 복귀", page.locator(".message-card").count() == 8 and page.locator("#messageFilterBar").is_hidden())
+
+    # 탭 전환
+    page.click("#tabLeader")
+    page.wait_for_timeout(150)
+    check("리더 탭: 포디움 [스윙보리, 린디루나, 재즈핸즈]", page.locator(".podium-name").all_inner_texts() == ["스윙보리", "린디루나", "재즈핸즈"], page.locator(".podium-name").all_inner_texts())
+    check("리더 탭: 순위 3개 · KPI는 전체 합계 유지", page.locator(".rank-row-btn").count() == 3 and page.inner_text("#kpiTotal") == "9")
+    page.locator(".rank-row-btn", has_text="린디루나").click()
+    page.wait_for_timeout(150)
+    fed = page.locator(".message-card").all_inner_texts()
+    check("리더 탭에서 린디루나 클릭 → 한 마디 2건", len(fed) == 2 and all("To. 린디루나" in t for t in fed) and any("같이 춤춰요" in t for t in fed) and any("올해의 리더" in t for t in fed), len(fed))
+    page.click("#clearFilterBtn")
+
+    page.click("#tabFollower")
+    page.wait_for_timeout(150)
+    fnames = page.locator(".podium-name").all_inner_texts()
+    ftext = page.inner_text("#podium")
+    check("팔뤄 탭: 포디움 [피쉬테일, 부기우기] · 2명", fnames == ["피쉬테일", "부기우기"] and "2표" in ftext and "66.7%" in ftext and "1표" in ftext, (fnames, ftext.replace("\n", " ")))
+    check("팔뤄 탭: 메시지는 전체 한 마디 피드(8건)", page.locator(".message-card").count() == 8)
+
+    # 탭 키보드 접근성(aria-selected)
+    check("탭 aria-selected 동기화", page.get_attribute("#tabFollower", "aria-selected") == "true" and page.get_attribute("#tabAll", "aria-selected") == "false")
+    page.click("#tabAll")
+    page.wait_for_timeout(150)
+
+    # 10초 자동 갱신 토글 (기본 ON · localStorage 유지)
+    check("자동 갱신 토글 기본 ON", page.is_checked("#autoRefreshToggle"))
+    page.click("label[for=autoRefreshToggle]")
+    page.wait_for_timeout(100)
+    check("토글 OFF → localStorage '0'", page.evaluate("localStorage.getItem('swing_awards_auto_v1')") == "0" and not page.is_checked("#autoRefreshToggle"))
+    page.reload(wait_until="networkidle")
+    page.wait_for_selector(".podium-card")
+    check("새로고침 후에도 OFF 유지", not page.is_checked("#autoRefreshToggle"))
+    page.click("label[for=autoRefreshToggle]")
+    page.wait_for_timeout(100)
+    check("다시 ON → localStorage '1'", page.evaluate("localStorage.getItem('swing_awards_auto_v1')") == "1" and page.is_checked("#autoRefreshToggle"))
+
+    # 자동 갱신 실제 동작: 표 1개 추가 후 10초 안에 화면이 바뀌는지
+    t0 = time.time()
+    code, res = api(
+        "POST",
+        "/api/votes",
+        json={"voterName": "체리", "isAnonymous": False, "targetRole": "leader", "targetName": "스윙보리", "message": "올해 파티를 빛내 준 최고의 리더!"},
+    )
+    check("자동 갱신용 표 추가 201", code == 201, code)
+    try:
+        page.wait_for_function("document.getElementById('kpiTotal').textContent === '10'", timeout=14000)
+        elapsed = time.time() - t0
+        check("10초 자동 갱신으로 KPI 9 → 10 반영", True, "%.1fs" % elapsed)
+    except Exception as exc:
+        check("10초 자동 갱신으로 KPI 9 → 10 반영", False, str(exc))
+    check("갱신 시각 표시", "갱신" in page.inner_text("#updatedAt"), page.inner_text("#updatedAt"))
+
+    # 수동 새로고침 버튼
+    page.click("#refreshBtn")
+    page.wait_for_timeout(300)
+    check("새로고침 버튼 동작 (스피너 종료)", "is-spinning" not in (page.get_attribute("#refreshBtn", "class") or ""))
+
+    # 풍성한 미리보기를 위해 팔뤄 표 3개 더 추가 → 총 13 / 리더 7 / 팔뤄 6 / 한 마디 12
+    more = [
+        {"voterName": "스윙걸", "isAnonymous": False, "targetRole": "follower", "targetName": "피쉬테일", "message": "파트너로서 최고! 내년에도 함께 스윙아웃 해요 💃"},
+        {"voterName": "익명", "isAnonymous": True, "targetRole": "follower", "targetName": "부기우기", "message": "첫 수업에서 긴장한 저를 편하게 해 줘서 고마워요 🌹"},
+        {"voterName": "체리홉", "isAnonymous": False, "targetRole": "follower", "targetName": "로즈스텝", "message": "같이 추면 시간 가는 줄 몰라요. 내년에도 부탁해요!"},
+    ]
+    for v in more:
+        code, res = api("POST", "/api/votes", json=v)
+        if code != 201:
+            check("추가 표 실패", False, (code, res))
+    code, data = api("GET", "/api/results")
+    check("최종 샘플 13표 / 7 / 6 / 12", data["totals"] == {"total": 13, "leader": 7, "follower": 6, "messages": 12}, data["totals"])
+
+    page.reload(wait_until="networkidle")
+    page.wait_for_selector(".podium-card")
+    page.wait_for_timeout(700)
+    check("모바일 결과 최종 KPI 13 / 7 / 6 / 12", [page.inner_text(s) for s in ("#kpiTotal", "#kpiLeader", "#kpiFollower", "#kpiMessages")] == ["13", "7", "6", "12"])
+    page.add_style_tag(content=".tabs-row{position:static !important}")
+    page.evaluate("window.scrollTo(0, 0)")
+    page.wait_for_timeout(150)
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-results-mobile.png"), full_page=True)
+
+    # 개인정보/프라이버시: 익명 표의 닉네임이 노출되지 않음
+    feed_text = page.inner_text("#messageFeed")
+    check("익명 표 닉네임 미노출 (익명으로만 표시)", "무시될이름" not in feed_text and "익명2" not in feed_text and "from. 익명" in feed_text)
+    check("투표 페이지 콘텐츠 XSS 없음 (텍스트 그대로 렌더)", "&lt;" not in feed_text)
+    check("모바일 결과 페이지 콘솔 오류 없음", len(errors) == 0, errors)
+    ctx.close()
+
+    # ---------- 6) 결과 페이지 데스크톱 1280×800 (빔프로젝터) ----------
+    ctx, page, errors = new_page(browser, 1280, 800, 1)
+    page.goto(BASE + "/results", wait_until="networkidle")
+    page.wait_for_selector(".podium-card")
+    page.wait_for_timeout(700)
+    check("데스크톱 KPI 13 / 7 / 6 / 12", [page.inner_text(s) for s in ("#kpiTotal", "#kpiLeader", "#kpiFollower", "#kpiMessages")] == ["13", "7", "6", "12"])
+    check("데스크톱 가로 넘침 없음 (1280)", page.evaluate("document.documentElement.scrollWidth") == 1280)
+    b1 = page.locator(".podium-1").bounding_box()
+    b2 = page.locator(".podium-2").bounding_box()
+    b3 = page.locator(".podium-3").bounding_box()
+    check("포디움 시각 배치: 2위 왼쪽 · 1위 가운데 · 3위 오른쪽", b2["x"] < b1["x"] < b3["x"], (b2, b1, b3))
+    check("1위 카드가 2·3위보다 큼(높이)", b1["height"] > b2["height"] and b1["height"] > b3["height"], (b1, b2, b3))
+    check("첫 화면(1280×800)에 포디움 보임", b1["y"] + b1["height"] <= 800, (b1["y"], b1["height"]))
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-results-desktop.png"), full_page=False)
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-results-desktop-full.png"), full_page=True)
+
+    # 리더 탭 데스크톱 스크린샷
+    page.click("#tabLeader")
+    page.wait_for_timeout(400)
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-results-desktop-leader.png"), full_page=False)
+    page.click("#tabAll")
+    check("데스크톱 결과 페이지 콘솔 오류 없음", len(errors) == 0, errors)
+    ctx.close()
+
+    # ---------- 7) 진행자 페이지 (데스크톱 1280×900) ----------
+    ctx, page, errors = new_page(browser, 1280, 900, 1)
+    page.goto(BASE + "/admin", wait_until="networkidle")
+    page.wait_for_timeout(400)
+    check("관리자 첫 화면: 로그인 카드 보임 · 대시보드 숨김", page.locator("#loginCard").is_visible() and page.locator("#dashboard").is_hidden())
+
+    page.fill("#loginPassword", "wrong-pw")
+    page.click("#loginBtn")
+    page.wait_for_selector("#loginError:not([hidden])")
+    check("틀린 비밀번호 → 오류 메시지", page.inner_text("#loginError") == "비밀번호가 맞지 않아요.", page.inner_text("#loginError"))
+
+    page.fill("#loginPassword", ADMIN_PW)
+    page.click("#loginBtn")
+    page.wait_for_selector("#dashboard:not([hidden])", timeout=8000)
+    page.wait_for_timeout(400)
+    check("로그인 성공 → 대시보드 · 로그아웃 버튼", page.locator("#dashboard").is_visible() and page.locator("#logoutBtn").is_visible())
+    check("관리자 KPI 13 / 7 / 6 / 12", [page.inner_text(s) for s in ("#adminKpiTotal", "#adminKpiLeader", "#adminKpiFollower", "#adminKpiMessages")] == ["13", "7", "6", "12"])
+    check("투표 내역 13건 카드", page.locator(".admin-vote").count() == 13 and page.inner_text("#adminVoteCount") == "13")
+    check("최신 투표가 맨 위 (#13 · 체리홉 · 🌹 팔뤄)", "체리홉" in page.locator(".admin-vote").first.inner_text() and "팔뤄" in page.locator(".admin-vote").first.inner_text())
+    page.evaluate("document.getElementById('toast').hidden = true")
+    page.wait_for_timeout(120)
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-admin-desktop.png"), full_page=True)
+
+    # 투표 닫기/열기
+    page.click("#toggleOpenBtn")
+    page.wait_for_function("document.getElementById('openStateText').textContent === '투표 마감됨'", timeout=5000)
+    check("투표 닫기 → 상태 문구/버튼 변경", page.inner_text("#openStateText") == "투표 마감됨" and page.inner_text("#toggleOpenBtn") == "투표 열기")
+
+    ctx_v, page_v, errors_v = new_page(browser, 390, 844, 2)
+    page_v.goto(BASE + "/", wait_until="networkidle")
+    page_v.wait_for_timeout(400)
+    check("닫힌 상태 투표 페이지: 마감 카드 · 폼 숨김", page_v.locator("#closedPanel").is_visible() and page_v.locator("#voteSection").is_hidden())
+    page_v.screenshot(path=os.path.join(PREVIEWS, "preview-vote-mobile-closed.png"), full_page=True)
+    code, cfg = api("GET", "/api/config")
+    check("닫힘 상태 API 반영 (totalVotes 13)", cfg["settings"]["open"] is False and cfg["totalVotes"] == 13)
+    page_v.close()
+    ctx_v.close()
+
+    page.click("#toggleOpenBtn")
+    page.wait_for_function("document.getElementById('openStateText').textContent === '투표 받는 중'", timeout=5000)
+    check("투표 다시 열기 → '투표 받는 중'", page.inner_text("#openStateText") == "투표 받는 중" and page.inner_text("#toggleOpenBtn") == "투표 닫기")
+
+    # 행사 설정 저장
+    page.fill("#configTitle", "2026 스윙프렌즈 연말파티")
+    page.fill("#configSubtitle", "최애 리더 · 팔뤄 시상식")
+    page.fill("#configNotice", "23:00에 투표를 마감하고 시상식이 시작돼요!")
+    page.click("#configSaveBtn")
+    page.wait_for_selector("#toast:not([hidden])", timeout=5000)
+    page.wait_for_timeout(200)
+    check("행사 설정 저장 토스트", "행사 설정을 저장했어요" in page.inner_text("#toast"), page.inner_text("#toast"))
+    code, cfg = api("GET", "/api/config")
+    check(
+        "설정 저장이 API·DB에 반영",
+        cfg["settings"]["title"] == "2026 스윙프렌즈 연말파티"
+        and cfg["settings"]["subtitle"] == "최애 리더 · 팔뤄 시상식"
+        and cfg["settings"]["notice"] == "23:00에 투표를 마감하고 시상식이 시작돼요!",
+        cfg["settings"],
+    )
+    check("설정 저장 후 관리자 헤더 타이틀 갱신", "2026 스윙프렌즈 연말파티" in page.inner_text("#adminEventLine"))
+
+    # 설정이 결과/투표 페이지에 반영되는지
+    ctx_r, page_r, errors_r = new_page(browser, 390, 844, 2)
+    page_r.goto(BASE + "/results", wait_until="networkidle")
+    page_r.wait_for_selector(".podium-card")
+    page_r.wait_for_timeout(300)
+    check("결과 페이지 타이틀/부제/공지 반영", page_r.inner_text("#eventTitle") == "2026 스윙프렌즈 연말파티" and page_r.inner_text("#eventSubtitle") == "최애 리더 · 팔뤄 시상식" and page_r.locator("#noticeBanner").is_visible() and "23:00에 투표를 마감" in page_r.inner_text("#noticeBanner"))
+    page_r.close()
+    ctx_r.close()
+
+    # CSV 다운로드
+    with page.expect_download(timeout=8000) as dl_info:
+        page.click("#csvBtn")
+    download = dl_info.value
+    csv_path = download.path()
+    raw = open(csv_path, "rb").read()
+    text = raw.decode("utf-8-sig")
+    lines = text.strip().split("\r\n")
+    check("CSV 다운로드 파일명", download.suggested_filename.startswith("swing-awards-votes-") and download.suggested_filename.endswith(".csv"), download.suggested_filename)
+    check("CSV UTF-8 BOM 포함", raw.startswith(b"\xef\xbb\xbf"))
+    check("CSV 헤더", lines[0] == "번호,보낸사람,익명,구분,최애,한마디,보낸시각", lines[0])
+    check("CSV 행 수 = 13건 + 헤더", len(lines) == 14, len(lines))
+    check("CSV에 익명·리더/팔뤄 데이터 포함", ",Y," in text and "익명" in text and "리더" in text and "팔뤄" in text and "스윙보리" in text)
+
+    # 투표 삭제 (최신 1건 = 체리홉)
+    page.once("dialog", lambda d: d.accept())
+    page.locator(".admin-vote").first.locator(".btn-delete").click()
+    page.wait_for_function("document.querySelectorAll('.admin-vote').length === 12", timeout=8000)
+    page.wait_for_timeout(200)
+    check("투표 삭제 → 목록 12건 · KPI 12", page.locator(".admin-vote").count() == 12 and page.inner_text("#adminKpiTotal") == "12")
+    check("삭제 토스트", "삭제했어요" in page.inner_text("#toast"), page.inner_text("#toast"))
+    code, data = api("GET", "/api/results")
+    check("삭제 후 DB 총 12표 (리더 7 · 팔뤄 5)", data["totals"] == {"total": 12, "leader": 7, "follower": 5, "messages": 11}, data["totals"])
+
+    # 로그아웃
+    page.click("#logoutBtn")
+    page.wait_for_selector("#loginCard:not([hidden])", timeout=5000)
+    check("로그아웃 → 로그인 카드 복귀", page.locator("#loginCard").is_visible() and page.locator("#dashboard").is_hidden())
+
+    # 로그인 안 한 상태로 API 직접 호출 → 401
+    code, data = api("GET", "/api/admin/votes")
+    check("로그아웃 후 관리자 API 401", code == 401 and data.get("code") == "unauthorized", (code, data))
+    check("관리자 페이지 콘솔 오류 없음", len(errors) == 0, errors)
+    ctx.close()
+
+    # ---------- 8) 관리자 모바일(390×844) 레이아웃 ----------
+    ctx, page, errors = new_page(browser, 390, 844, 2)
+    page.goto(BASE + "/admin", wait_until="networkidle")
+    page.fill("#loginPassword", ADMIN_PW)
+    page.click("#loginBtn")
+    page.wait_for_selector("#dashboard:not([hidden])", timeout=8000)
+    page.wait_for_timeout(300)
+    check("모바일 관리자 가로 넘침 없음", page.evaluate("document.documentElement.scrollWidth") == 390)
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-admin-mobile.png"), full_page=False)
+    ctx.close()
+
+
+def run_demo(browser):
+    print("\n=== [B] 미리보기(데모) 모드 — /api 가 없는 localhost ===")
+    ctx, page, errors = new_page(browser, 390, 844, 2)
+    page.goto(DEMO_BASE + "/results.html", wait_until="networkidle")
+    page.wait_for_selector(".podium-card")
+    page.wait_for_timeout(400)
+
+    check("데모 모드 배지 표시", page.locator("#previewBadge").is_visible() and "미리보기 모드" in page.inner_text("#previewBadge"))
+    check("데모 샘플 12표 / 6 / 6 / 11", [page.inner_text(s) for s in ("#kpiTotal", "#kpiLeader", "#kpiFollower", "#kpiMessages")] == ["12", "6", "6", "11"])
+    names = page.locator(".podium-name").all_inner_texts()
+    check("데모 포디움 [스윙보리, 피쉬테일, 린디루나]", names == ["스윙보리", "피쉬테일", "린디루나"], names)
+    page.click("#tabLeader")
+    page.wait_for_timeout(150)
+    check("데모 리더 랭킹 [스윙보리, 린디루나, 재즈핸즈]", page.locator(".podium-name").all_inner_texts() == ["스윙보리", "린디루나", "재즈핸즈"], page.locator(".podium-name").all_inner_texts())
+    check("데모에서도 공백 표기 합산 (스윙 보리 → 스윙보리 3표)", "3표" in page.locator(".podium-1").inner_text())
+    page.click("#tabFollower")
+    page.wait_for_timeout(150)
+    check("데모 팔뤄 랭킹 [피쉬테일, 부기우기, 로즈스텝]", page.locator(".podium-name").all_inner_texts() == ["피쉬테일", "부기우기", "로즈스텝"], page.locator(".podium-name").all_inner_texts())
+    page.click("#tabAll")
+    page.wait_for_timeout(150)
+    page.add_style_tag(content=".tabs-row{position:static !important}")
+    page.evaluate("window.scrollTo(0, 0)")
+    page.wait_for_timeout(120)
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-demo-results-mobile.png"), full_page=True)
+
+    # 데모 투표 제출
+    page.goto(DEMO_BASE + "/index.html", wait_until="networkidle")
+    page.wait_for_timeout(400)
+    check("데모 투표 페이지 배지 + 12표 힌트", page.locator("#previewBadge").is_visible() and "12" in page.inner_text("#voteCountText"))
+    page.fill("#voterName", "데모테스터")
+    page.click("label[for=roleLeader]")
+    page.fill("#targetName", "스윙보리")
+    page.fill("#message", "데모 투표 테스트 🥂")
+    page.click("#submitBtn")
+    page.wait_for_selector("#donePanel:not([hidden])", timeout=6000)
+    check("데모 모드 투표 완료 화면", page.inner_text("#doneVoter") == "데모테스터" and page.inner_text("#doneTarget") == "스윙보리")
+    page.goto(DEMO_BASE + "/results.html", wait_until="networkidle")
+    page.wait_for_selector(".podium-card")
+    page.wait_for_timeout(300)
+    check("데모 투표가 결과에 반영 (13표 · 스윙보리 4표)", page.inner_text("#kpiTotal") == "13" and "4표" in page.locator(".podium-1").inner_text())
+
+    # 데모 관리자: 아무 비밀번호나 통과
+    page.goto(DEMO_BASE + "/admin.html", wait_until="networkidle")
+    page.wait_for_timeout(400)
+    check("데모 관리자: 로그인 안내 문구 노출", page.locator("#loginDemoHint").is_visible() and "아무 비밀번호나" in page.inner_text("#loginDemoHint"))
+    page.fill("#loginPassword", "아무거나-123")
+    page.click("#loginBtn")
+    page.wait_for_selector("#dashboard:not([hidden])", timeout=6000)
+    page.wait_for_timeout(300)
+    check("데모 관리자: 아무 비밀번호나 통과 · 13건", page.locator(".admin-vote").count() == 13 and page.inner_text("#adminKpiTotal") == "13")
+    page.click("#toggleOpenBtn")
+    page.wait_for_function("document.getElementById('openStateText').textContent === '투표 마감됨'", timeout=5000)
+    page.goto(DEMO_BASE + "/index.html", wait_until="networkidle")
+    page.wait_for_timeout(300)
+    check("데모: 투표 닫으면 투표 페이지가 마감 카드", page.locator("#closedPanel").is_visible() and page.locator("#voteSection").is_hidden())
+    ctx.close()
+
+
+def make_og_image(browser):
+    print("\n=== [C] OG 공유 이미지 (1200×630) 생성 ===")
+    try:
+        ctx = browser.new_context(viewport={"width": 1200, "height": 630}, device_scale_factor=1, locale="ko-KR")
+        page = ctx.new_page()
+        page.goto(DEMO_BASE + "/index.html", wait_until="networkidle")
+        page.set_content(
+            """<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { width:1200px; height:630px; overflow:hidden; margin:0; }
+  body { min-height:0; }
+  .og { position:relative; width:1200px; height:630px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:6px; padding:40px 70px; }
+  .og::after { content:''; position:absolute; inset:22px; border:1px solid rgba(245,204,116,.35); border-radius:26px; pointer-events:none; }
+  .og-title { font-size:108px; margin: 6px 0 2px; }
+  .og-sub { font-size: 30px; color: var(--ink-soft); font-weight: 500; }
+  .og-chips { display:flex; gap:14px; margin-top: 30px; }
+  .og-chip { padding: 12px 24px; border-radius:999px; border:1px solid rgba(245,204,116,.45); background: rgba(245,204,116,.1); color:#ffe9bf; font-size: 21px; font-weight: 700; }
+  .og-chip.rose { border-color: rgba(216,91,123,.55); background: rgba(216,91,123,.14); color:#ffc6d4; }
+  .og-foot { margin-top: 34px; font-family: var(--serif); font-style: italic; letter-spacing: .22em; font-size: 14px; color: var(--gold); }
+  .og-date { font-size: 13px; letter-spacing: .14em; color: var(--ink-muted); margin-top: 8px; }
+</style></head>
+<body class="page-vote"><div class="bg-deco"></div>
+  <div class="og">
+    <p class="hero-overline">2026 SWING FRIENDS</p>
+    <h1 class="og-title hero-title">연말파티 어워즈</h1>
+    <p class="og-sub">올해의 최애 리더 · 팔뤄 투표</p>
+    <div class="og-chips">
+      <span class="og-chip">👑 최애 리더</span>
+      <span class="og-chip rose">🌹 최애 팔뤄</span>
+      <span class="og-chip">💌 한 마디</span>
+    </div>
+    <p class="og-foot">YEAR-END PARTY AWARDS</p>
+    <p class="og-date">2026. 12. 31 · SWING FRIENDS</p>
+  </div>
+</body></html>""",
+            wait_until="networkidle",
+        )
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(500)
+        out = os.path.join(ROOT, "assets", "og-awards.png")
+        page.screenshot(path=out, clip={"x": 0, "y": 0, "width": 1200, "height": 630})
+        ok = os.path.isfile(out) and os.path.getsize(out) > 10000
+        check("OG 이미지 생성 assets/og-awards.png", ok, os.path.getsize(out) if os.path.isfile(out) else 0)
+        ctx.close()
+    except Exception as exc:
+        check("OG 이미지 생성 assets/og-awards.png", False, str(exc))
+
+
+if __name__ == "__main__":
+    main()

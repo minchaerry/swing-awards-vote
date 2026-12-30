@@ -1,0 +1,238 @@
+# 2026 스윙프렌즈 연말파티 어워즈 · 최애 리더 · 팔뤄 투표
+
+스윙프렌즈 연말파티에서 **최애 리더 / 최애 팔뤄**를 뽑는 **독립형 투표 & 실시간 결과 웹앱**입니다.
+딥 미드나잇 네이비 + 샴페인 골드의 **재즈 라운지 · 어워즈** 무드로 만들었고,
+구글 시트·별도 서버 없이 **Cloudflare Pages + Pages Functions + D1** 무료 티어로 돌아갑니다.
+
+- 투표 페이지: `/` (`index.html`) — 스마트폰에서 한 손으로 작성
+- 실시간 결과: `/results` (`results.html`) — 스마트폰 + 빔프로젝터(1280px+) 시상식 화면
+- 진행자 모드: `/admin` (`admin.html`) — 투표 열기/닫기 · 행사 설정 · 투표 삭제 · CSV
+
+투표는 **1인 1표(최애 1명 — 리더 or 팔뤄 중 하나)** 구조입니다.
+
+## 화면 흐름
+
+### 1) 투표 페이지 `/`
+- 히어로: `2026 SWING FRIENDS` / `연말파티 어워즈` / `올해의 최애 리더 · 팔뤄 투표`
+- **문항 1** — “1. 자신의 닉네임을 적어주세요!”
+  - 체크박스 2개가 라디오처럼 **서로 배타적**으로 동작
+  - `닉네임` 체크 → 닉네임 입력칸 표시·필수 (최대 20자)
+  - `익명` 체크 → 입력칸 숨김·비활성, DB에는 `is_anonymous=1`, `voter_name='익명'`으로 저장
+- **문항 2** — “2. 동호회 생활에서, 수업에서 혹은 소셜에서 떠오르는 나만의 최애 리더 or 팔뤄를 선정해주세요!”
+  - 역할 2택 버튼: `👑 리더` / `🌹 팔뤄`
+  - 최애 닉네임 입력 (최대 30자, 앞뒤 공백 정리 후 저장)
+- **문항 3** — “3. 최애 리더 or 팔뤄에게 한 마디”
+  - textarea 최대 300자, 실시간 글자수 카운터
+- `투표 제출하기 ✨` — 중복 클릭 방지, 서버·클라이언트 양쪽 유효성 검사, 오류는 폼 안에 안내
+- 제출 완료 화면: 보낸 사람 / 최애 구분 / 최애 / 한 마디 요약 + `실시간 결과 보러 가기` 버튼(`/results`)
+- 하단 작은 링크: `실시간 결과 보기 →`
+- 투표가 닫히면(`open=false`) 폼 대신 `투표가 마감됐어요` 카드가 보입니다.
+
+### 2) 실시간 결과 `/results`
+- 상단 KPI 4개: **총 투표 수 · 최애 리더 표 · 최애 팔뤄 표 · 한 마디 수**
+- 탭 필터: `전체` / `👑 최애 리더` / `🌹 최애 팔뤄`
+- **TOP 랭킹**: 1·2·3위 시상 포디움(🥇🥈🥉) + 득표 막대(1위 기준 길이) + 득표 비율(%) + 전체 순위 리스트
+  - 동률이면 전체 순위는 공동 순위(1, 1, 3…)로 표시하고, 포디움은 순서대로 1·2·3위 메달을 답니다.
+- **최애에게 온 한 마디 피드**: 받는 사람 + 리더/팔뤄 뱃지 + 한 마디 + `from. 보낸사람`(익명이면 `from. 익명`) + 시각
+  - 포디움 카드나 순위 행을 **클릭하면 그 후보에게 온 한 마디만 필터링**됩니다. (다시 클릭하거나 `전체 보기 ✕`)
+- `새로고침` 버튼 + `10초 자동 갱신` 토글 스위치 (기본 ON, 설정은 브라우저에 저장)
+- `투표 페이지로` 버튼(`/`), `LIVE` 배지, 마지막 갱신 시각, 투표 마감 시 `투표 마감` 칩
+- **비밀키/비공개 모드 없음** — `/results`를 열면 누구나 바로 실시간 집계를 볼 수 있습니다.
+- 빔프로젝터(1280×800)에서 첫 화면에 KPI → 탭 → TOP 포디움이 한 번에 들어오도록 구성했습니다.
+
+### 3) 진행자 모드 `/admin` (가벼운 관리 페이지)
+- `ADMIN_PASSWORD` 비밀번호로 보호 (HttpOnly + Secure + SameSite=Strict 서명 쿠키 12시간)
+- 대시보드: KPI 요약, **투표 열기/닫기**, **행사 타이틀·부제·공지 수정**, 투표 내역 목록, **개별 삭제**(확인창), **CSV 다운로드**, 로그아웃
+- CSV 열: `번호, 보낸사람, 익명, 구분, 최애, 한마디, 보낸시각` (UTF-8 BOM → 엑셀에서 바로 열림)
+- 미리보기(데모) 모드에서는 **아무 비밀번호나 통과**합니다.
+
+## 폴더 구성
+
+```
+swing-awards-vote/
+├─ index.html              투표 페이지 (/)
+├─ results.html            실시간 결과 페이지 (/results)
+├─ admin.html              진행자 페이지 (/admin)
+├─ style.css               공용 디자인 (재즈 라운지 · 미드나잇 골드)
+├─ common.js               공용 도우미 (API 요청 · 모드 감지 · 이스케이프 · 시간 포맷 · 토스트)
+├─ demo.js                 로컬 미리보기 전용 저장소 (localhost/127.0.0.1/file: 에서 /api 없을 때만)
+├─ app.js                  투표 페이지 로직
+├─ results.js              결과 페이지 로직 (탭 · 랭킹 · 필터 · 자동 갱신)
+├─ admin.js                진행자 페이지 로직
+├─ schema.sql              D1 테이블 + 기본 설정
+├─ assets/
+│  ├─ fonts/
+│  │  ├─ PretendardVariable.woff2        한글 본문 (가변 폰트)
+│  │  ├─ PlayfairDisplay.woff2           영문 세리프 (가변, 400–900)
+│  │  └─ PlayfairDisplay-Italic.woff2    영문 세리프 이탤릭
+│  ├─ favicon.svg
+│  └─ og-awards.png        공유 미리보기 이미지 (1200×630)
+├─ functions/
+│  ├─ _lib/
+│  │  ├─ http.js           JSON 응답 · 요청 파싱 · 쿠키 도우미
+│  │  ├─ auth.js           비밀번호 비교 · HMAC 서명 토큰/쿠키 (쿠키 이름 av_admin)
+│  │  ├─ settings.js       기본 설정값 · D1 settings 읽기/쓰기 · 투표 수
+│  │  └─ votes.js          입력 정리/검증 · target_key 정규화 · 랭킹/메시지 집계
+│  └─ api/
+│     ├─ config.js                 GET  /api/config
+│     ├─ votes.js                  POST /api/votes
+│     ├─ results.js                GET  /api/results
+│     └─ admin/
+│        ├─ login.js               POST /api/admin/login
+│        ├─ logout.js              POST /api/admin/logout
+│        ├─ config.js              PUT  /api/admin/config
+│        └─ votes/
+│           ├─ index.js            GET  /api/admin/votes
+│           └─ [id].js             DELETE /api/admin/votes/:id
+├─ tests/
+│  ├─ d1.mjs               로컬 테스트용 D1 어댑터 (Node 22 node:sqlite)
+│  ├─ api.test.mjs         API 단위/통합 테스트 35건
+│  ├─ serve.mjs            로컬 검증 서버 (정적 + 실제 Functions 모듈 실행)
+│  └─ e2e.py               Playwright E2E 115건 + 미리보기 스크린샷
+└─ previews/               미리보기 스크린샷 (로컬 전용, .gitignore)
+```
+
+## 배포 순서 (GitHub → Cloudflare Pages → D1)
+
+> 이미 저장소 `https://github.com/minchaerry/swing-awards-vote` 가 만들어져 있다면 **2번부터** 하면 됩니다.
+
+### 1) GitHub 저장소에 올리기
+1. (새로 만들 때) `https://github.com/new?name=swing-awards-vote&visibility=public` 에서 저장소를 만듭니다.
+2. 이 폴더(`swing-awards-vote/`)의 **안쪽 파일들이 저장소 최상위**에 오도록 올립니다. (`index.html`이 바로 루트에 있어야 합니다.)
+   ```bash
+   git remote add origin https://github.com/minchaerry/swing-awards-vote.git
+   git push -u origin main
+   ```
+
+### 2) Cloudflare Pages 프로젝트 만들기
+1. Cloudflare 대시보드 → **Workers & Pages → Create → Pages → Connect to Git**.
+2. 저장소 `swing-awards-vote` 선택.
+3. 빌드 설정은 비워 둡니다.
+   - Framework preset: `None`
+   - Build command: (비움)
+   - Build output directory: `/` (또는 `.`)
+4. **Save and Deploy** → `https://swing-awards-vote.pages.dev` 주소가 생깁니다.
+   - `functions/` 폴더는 자동으로 Pages Functions가 됩니다. (`/results`, `/admin`은 Cloudflare Pages가 `results.html`, `admin.html`로 클린 URL 서빙)
+
+### 3) D1 데이터베이스 만들기 + 스키마 적용
+1. Cloudflare 대시보드 → **Storage & Databases → D1 → Create** → 이름 예: `swing-awards-vote-db`.
+2. DB를 연 뒤 **Console** 탭에 루트의 `schema.sql` 내용을 통째로 붙여 넣고 실행합니다.
+   - 터미널을 쓴다면: `npx wrangler d1 execute swing-awards-vote-db --remote --file=./schema.sql`
+   - `votes`(투표 내역)와 `settings`(행사 설정, 기본값 포함) 테이블이 생깁니다.
+3. 다시 할 일이 생기면(투표 내역을 비우고 새로 시작) Console에서 `DROP TABLE IF EXISTS votes;` 후 `schema.sql`의 `CREATE TABLE votes …` 부분만 다시 실행하거나, 관리자 페이지에서 개별 삭제하면 됩니다.
+
+### 4) Pages 프로젝트에 D1 바인딩 연결
+1. Pages 프로젝트 → **Settings → Bindings → Add → D1 database**.
+2. Variable name: **`DB`** (정확히 이 이름)
+3. D1 database: 위에서 만든 `swing-awards-vote-db` 선택.
+4. Environment가 **Production**과 **Preview** 모두에 추가되도록 확인합니다.
+5. 바인딩을 추가하면 자동으로 다시 배포되거나, **Deployments → ⋯ → Retry deployment**로 재배포합니다.
+
+### 5) 관리자 비밀번호(비밀 변수) 넣기
+Pages 프로젝트 → **Settings → Variables and Secrets → Add**:
+
+| 이름 | 값 | 비고 |
+| --- | --- | --- |
+| `ADMIN_PASSWORD` | 원하는 관리자 비밀번호 | **필수** · Secret 선택 |
+| `TOKEN_SECRET` | 길고 무작위인 문자열 | 선택 · 비우면 `ADMIN_PASSWORD`로 서명 |
+
+> 💡 꼭 **Secret** 타입으로 넣고, 바꾼 뒤에는 **다시 배포**해야 반영됩니다.
+
+### 6) 확인 · 행사 당일 체크리스트
+- 투표 페이지: `https://swing-awards-vote.pages.dev/`
+- 결과 페이지: `https://swing-awards-vote.pages.dev/results` (빔프로젝터에 띄우기)
+- 진행자 페이지: `https://swing-awards-vote.pages.dev/admin`
+- [ ] `/admin` 로그인 → 행사 타이틀·부제·공지(예: “23:00 투표 마감!”) 저장
+- [ ] 테스트 투표 1건을 실제로 넣어 완료 화면 → `/results` 반영 확인 → **삭제** 버튼으로 테스트 데이터 정리
+- [ ] 투표 페이지 링크를 단톡방/QR로 공유
+- [ ] 시상식 시작: `/admin`에서 **투표 닫기** → `/results` 새로고침 → 시상
+- [ ] 백업: `/admin` → **CSV 다운로드**
+- [ ] 공유 썸네일(카카오톡 OG)을 쓰려면 `index.html`·`results.html`의 `og:image`를 배포 후 `https://swing-awards-vote.pages.dev/assets/og-awards.png` 절대 주소로 바꿔 주세요. (지금은 상대 경로)
+
+## API 요약
+
+| 메서드 | 경로 | 인증 | 설명 |
+| --- | --- | --- | --- |
+| GET | `/api/config` | — | 설정(`title`, `subtitle`, `notice`, `open`) + `totalVotes` |
+| POST | `/api/votes` | — | 투표 1건 접수 (검증 후 D1 저장, 201) |
+| GET | `/api/results` | — | KPI `totals` + `rankings`(`all`/`leader`/`follower`) + `messages`(최신순) + 설정 |
+| POST | `/api/admin/login` | — | 비밀번호 확인 후 12시간 HttpOnly 서명 쿠키(`av_admin`) 발급 |
+| POST | `/api/admin/logout` | 쿠키 | 로그아웃 (쿠키 삭제) |
+| GET | `/api/admin/votes` | 관리자 | 전체 투표 내역(최신순) + 통계 + 설정 |
+| DELETE | `/api/admin/votes/:id` | 관리자 | 투표 삭제 |
+| PUT | `/api/admin/config` | 관리자 | `title`·`subtitle`·`notice`·`open` 부분 수정 |
+
+### POST /api/votes 요청 본문
+```json
+{
+  "voterName": "스윙걸",
+  "isAnonymous": false,
+  "targetRole": "leader",
+  "targetName": "스윙보리",
+  "message": "무대 위에서 제일 빛나는 리더! 🥂"
+}
+```
+- `isAnonymous: true`이면 보낸 `voterName`은 무시되고 `voter_name='익명'`, `is_anonymous=1`로 저장됩니다.
+- `targetRole`은 `leader`(리더) 또는 `follower`(팔뤄)만 허용.
+- `message`는 빈 값 허용(0~300자), 나머지는 모두 필수.
+- 서버 검증 오류 응답: `{ ok: false, error, field }` (예: `field: "voterName"`), 닫힌 상태: `403 { code: "votes_closed" }`.
+
+### 동일 인물 집계 (`target_key` 정규화)
+`target_key = NFKC 정규화 → 공백·제로폭 문자 제거 → 소문자`
+- `스윙보리`, ` 스윙 보리 `, `스윙보리` → 모두 `스윙보리` 하나로 묶여 집계
+- `Lindy루나`와 `lindy루나` → `lindy루나` 하나로 묶임
+- 표시 이름(`name`)은 **그 그룹에서 가장 많이 쓰인 표기**(동률이면 먼저 쓰인 표기)를 사용합니다.
+- 랭킹은 `target_role`별로 묶고, `전체` 탭은 같은 `target_key`의 리더+팔뤄 표를 합산해 보여 줍니다(역할 뱃지는 표가 많은 쪽).
+
+### 설정 값 (`settings` 테이블 · `/admin`에서 수정)
+
+| 키 | 기본값 | 설명 |
+| --- | --- | --- |
+| `title` | 연말파티 어워즈 | 행사 타이틀 (최대 60자) |
+| `subtitle` | 올해의 최애 리더 · 팔뤄 투표 | 부제 (최대 80자) |
+| `notice` | (빈 값) | 상단 공지 (비우면 안 보임, 최대 300자) |
+| `open` | true | false면 새 투표 접수 거절 (결과 조회는 계속 가능) |
+
+## 로컬에서 미리보기
+
+```bash
+# 1) 미리보기(데모) 모드 — 서버 없이 화면·흐름 확인 (localStorage에만 저장, 샘플 12표)
+cd swing-awards-vote
+python3 -m http.server 8000
+# → http://localhost:8000/  ·  http://localhost:8000/results.html  ·  http://localhost:8000/admin.html (아무 비밀번호나 통과)
+
+# 2) 실제 Functions + D1 어댑터로 로컬 실행 (Node 22+ 필요 · node:sqlite 사용)
+node tests/serve.mjs 8787 test-pass-1234
+# → http://127.0.0.1:8787/  ·  /results  ·  /admin (비밀번호 test-pass-1234)
+# (또는 Cloudflare CLI가 있으면) npx wrangler pages dev . --d1=DB=<로컬 D1 이름 또는 ID> --binding ADMIN_PASSWORD=test1234
+```
+
+- 데모 모드는 **`localhost` / `127.0.0.1` / `file:`에서 `/api/config`가 JSON으로 응답하지 않을 때만** 켜집니다.
+- **배포된 사이트에서는 서버·D1에 오류가 나도 절대 데모 데이터로 대체하지 않습니다.**
+
+## 테스트
+
+```bash
+# 1) API 검증 (Node 22+ · 실제 Functions 핸들러를 node:sqlite D1 어댑터로 실행) — 35개
+node tests/api.test.mjs
+
+# 2) 문법 체크
+for f in demo.js common.js app.js results.js admin.js functions/_lib/*.js functions/api/*.js functions/api/admin/*.js "functions/api/admin/votes/[id].js" "functions/api/admin/votes/index.js"; do node --check "$f"; done
+
+# 3) E2E + 미리보기 스크린샷 (Python playwright + Chromium) — 115개
+python3 tests/e2e.py
+```
+
+- `tests/api.test.mjs`: 익명/닉네임 배타성, 입력 검증, `target_key` 정규화 집계, 대표 표기 선택, 동률 순위, 한 마디 최신순, 관리자 인증·설정·열기/닫기·삭제, DB/비밀번호 누락 처리
+- `tests/e2e.py`: 모바일 390×844 투표 플로우 전체(체크박스 배타성·검증·중복 클릭 방지·완료 화면), 결과 페이지(탭·포디움·랭킹·후보 필터·10초 자동 갱신·새로고침), 데스크톱 1280×800 시상식 배치, 관리자(로그인·열기/닫기·설정·CSV·삭제·로그아웃), 데모 모드, OG 이미지 생성
+- 스크린샷은 `previews/`에 저장됩니다. (`previews/`는 저장소에 올리지 않습니다.)
+
+## 동작 메모 · 주의사항
+
+- **1인 1표는 브라우저 저장이 아니라 서버에 검증이 없는 개방형 투표**입니다. 같은 사람이 다른 브라우저로 여러 번 보낼 수 있으니, 이상 투표는 `/admin`에서 삭제하세요.
+- **관리자 쿠키**는 `HttpOnly + Secure + SameSite=Strict`라 Cloudflare Pages(HTTPS)에서만 동작합니다. 로컬 검증(`http://127.0.0.1`)은 Chromium이 127.0.0.1을 안전한 출처로 취급해 쿠키가 그대로 동작합니다.
+- **익명 투표**: `voter_name`에는 입력값 대신 항상 `'익명'`이 들어가고, API 응답에서도 `isAnonymous`인 표는 `voterName: '익명'`으로만 내려갑니다.
+- **한 마디 XSS 방지**: 모든 화면은 `Awards.escapeHtml`로 이스케이프한 뒤 `textContent`/HTML 템플릿에 넣습니다.
+- **자동 갱신**: `/results`에서 기본 10초 간격, 토글 상태는 `localStorage`(`swing_awards_auto_v1`). 탭을 다시 보면 즉시 한 번 갱신합니다.
+- **포디움 vs 순위표**: 동률일 때 순위표는 공동 순위(1, 1, 3…), 포디움은 자리 순서대로 1·2·3위 메달을 답니다.
+- **OG 이미지**: `assets/og-awards.png`(1200×630)는 `tests/e2e.py`의 `[C]` 단계에서 다시 만들 수 있습니다.
