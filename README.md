@@ -7,6 +7,7 @@
 - 투표 페이지: `/` (`index.html`) — 스마트폰에서 한 손으로 작성
 - 실시간 결과: `/results` (`results.html`) — 스마트폰 + 빔프로젝터(1280px+) 시상식 화면
 - 진행자 모드: `/admin` (`admin.html`) — 투표 열기/닫기 · 행사 설정 · 투표 삭제 · CSV
+- 결과 발표 무대: `/reveal` (`reveal.html`) — 진행자 인증 후 **올해의 최애 리더 1위 · 최애 팔뤄 1위만** 크게 공개(실명 + 전체 투표 대비 득표율 + 컨페티 연출)
 
 투표는 **1인 1표(최애 1명 — 리더 or 팔뤄 중 하나)** 구조입니다.
 
@@ -49,7 +50,20 @@
 - 빔프로젝터(1280×800)에서 첫 화면에 KPI → 탭 → TOP 포디움이 한 번에 들어오도록 구성했습니다.
 - **디자인 테마**: 2026 SWING FRIENDS 연말파티 공식 포스터 세트 — 딥 웜 블랙(`#080604`~`#140F09`) + 샴페인/앤티크 골드(`#F2D78A`, `#E6BD63`, `#A88136`) + 앰버 보케. 상단에 포스터의 골드 글리터 밴드(`assets/party-glitter.jpg`), `SWING FRIENDS` 로고(`assets/swing-friends-logo.png`), 스크립트체 `Goodbye 2026, Hello 2027`(Great Vibes), `스프 어워드 · 최애 리더 · 팔뤄 투표`, 메타 배지 `2026. 12. 31. (목) · 21:40 발표 · SWING TIME BAR`. 기본 설정값도 이 카피에 맞춰 두었고(예전 시드 값 `연말파티 어워즈`·`올해의 최애 리더 · 팔뤄 투표`는 새 카피로 자동 이전), `/admin`에서 바꾼 타이틀·부제는 그대로 반영됩니다.
 
-### 3) 진행자 모드 `/admin` (가벼운 관리 페이지)
+### 3) 결과 발표 전용 무대 `/reveal` (시상식 발표용)
+- **진행자 인증 필수**: 기존 관리자 로그인(`POST /api/admin/login` · `av_admin` 쿠키)으로 `GET /api/admin/votes`를 통과해야만 실명·득표율을 불러옵니다. 로그인 전에는 `발표 전 잠금 화면 · 진행자 비밀번호를 입력하면 시상식 결과가 열립니다` 잠금 화면만 보이고, 실명·결과는 DOM에도 들어가지 않습니다. `<meta name="robots" content="noindex, nofollow">`.
+- 상단 공식 포스터 헤더 재사용: `SWING FRIENDS` 로고 · `Goodbye 2026, Hello 2027`(Great Vibes) · `스프 어워드`(행사 타이틀) · `2026. 12. 31. (목) · SWING TIME BAR` · 딥 웜 블랙 & 골드(`party-glitter.jpg`) 무드. 오른쪽 위 은은한 유틸리티: `↻ 새로고침` · `관리자로 돌아가기`(`/admin`).
+- **딱 두 장의 카드만** (한 마디 피드·전체 순위표 없음): **👑 올해의 최애 리더 (1위)** · **🌹 올해의 최애 팔뤄 (1위)**
+  - **닉네임 전체 실명 공개** — 별칭(같은 사람 합치기)까지 합산된 대표 닉네임 그대로(모자이크 없음).
+  - **전체 투표 수 대비 득표율을 가장 크게** (예: `35.3%`) → 바로 아래 `전체 17표 중 6표` → 아래 은은한 보조 표기 `(리더 부문 11표 중 54.5%)`. 전체 득표율은 `count ÷ totals.total`, 부문 득표율은 `count ÷ totals[role]`, 둘 다 소수 첫째 자리 반올림(정수면 소수점 생략).
+  - **동점(공동 1위)**: 1위가 2명 이상이면 `공동 1위 · N명` 배지와 함께 닉네임을 모두 표시.
+  - **빈 상태**: 해당 역할 표가 없으면 `집계 중`.
+- **시상식 연출**: 처음 열면 두 카드 모두 `🏆 ?` 베일 상태로 시작(공개 전에는 실명·득표율이 DOM에 없음). 하단 버튼 `👑 최애 리더 공개`(골드 컨페티) · `🌹 최애 팔뤄 공개`(로즈·골드 컨페티) · `✨ 둘 다 공개` · `다시 가리기`(리허설·포토타임용). 컨페티는 가벼운 Canvas 파티클이며 `prefers-reduced-motion`이면 생략.
+- **데스크톱 1280×800 / 1920×1080 빔프로젝터**: 스크롤 없이 헤더·두 카드·컨트롤이 한 화면에 꽉 차도록 `vh`/`clamp` 기반 반응형. **모바일 390px**: 두 카드를 세로로 배치, 가로 넘침 없음.
+- `/admin` 상단의 **`🎬 결과 발표 페이지 열기`** 버튼으로 바로 들어옵니다.
+- 미리보기(데모) 모드에서도 `/reveal.html`을 열 수 있습니다(다른 페이지처럼 아무 비밀번호나 통과).
+
+### 4) 진행자 모드 `/admin` (가벼운 관리 페이지)
 - `ADMIN_PASSWORD` 비밀번호로 보호 (HttpOnly + Secure + SameSite=Strict 서명 쿠키 12시간)
 - 대시보드: KPI 요약, **투표 열기/닫기**, **행사 타이틀·부제·공지·같은 사람 합치기(별칭) 수정**, 투표 내역 목록, **개별 삭제**(확인창), **CSV 다운로드**, 로그아웃
 - **같은 사람 합치기 (별칭)** — `aliases` 설정 textarea에 한 줄에 하나씩 `대표닉네임 = 별명1, 별명2` 형식으로 적으면 저장 즉시 대표 닉네임으로 합산됩니다(예: `기업사장 = 기사`). `#` 주석·빈 줄·`=` 없는 줄은 무시하고, 쉼표는 전각(`，`)도 허용합니다. 공백·대소문자·전각 변형은 기존 `target_key` 정규화가, 다른 표기는 별칭 규칙이 묶습니다. 리더/팔뤄 분리 집계는 그대로 유지되고, **원본 투표 행은 지워지지 않으며** 관리자 목록에는 원본 표기(`기사`) 옆에 작은 태그 `→ 기업사장`이 붙습니다. **공개 `GET /api/config`·`GET /api/results` 응답에는 `aliases`와 별칭 규칙·원본 별명을 절대 내려보내지 않습니다**(닉네임 스포일러 방지 — 공개 결과에는 합산된 대표 닉네임만 기존 방식으로 모자이크 처리).
@@ -64,12 +78,14 @@ swing-awards-vote/
 ├─ index.html              투표 페이지 (/)
 ├─ results.html            실시간 결과 페이지 (/results)
 ├─ admin.html              진행자 페이지 (/admin)
+├─ reveal.html             결과 발표 전용 무대 (/reveal — 진행자 인증 필수)
 ├─ style.css               공용 디자인 (딥 웜 블랙 · 샴페인 골드 시상식)
 ├─ common.js               공용 도우미 (API 요청 · 모드 감지 · 이스케이프 · 시간 포맷 · 토스트)
 ├─ demo.js                 로컬 미리보기 전용 저장소 (localhost/127.0.0.1/file: 에서 /api 없을 때만)
 ├─ app.js                  투표 페이지 로직
 ├─ results.js              결과 페이지 로직 (탭 · 랭킹 · 필터 · 자동 갱신)
 ├─ admin.js                진행자 페이지 로직
+├─ reveal.js               발표 페이지 로직 (인증 게이트 · 베일/공개 · 득표율 계산 · Canvas 컨페티)
 ├─ schema.sql              D1 테이블 + 기본 설정
 ├─ assets/
 │  ├─ fonts/
@@ -102,7 +118,7 @@ swing-awards-vote/
 │  ├─ d1.mjs               로컬 테스트용 D1 어댑터 (Node 22 node:sqlite)
 │  ├─ api.test.mjs         API 단위/통합 테스트 60건
 │  ├─ serve.mjs            로컬 검증 서버 (정적 + 실제 Functions 모듈 실행)
-│  └─ e2e.py               Playwright E2E 210건 + 미리보기 스크린샷
+│  └─ e2e.py               Playwright E2E 258건 + 미리보기 스크린샷
 └─ previews/               미리보기 스크린샷 (로컬 전용, .gitignore)
 ```
 
@@ -156,10 +172,12 @@ Pages 프로젝트 → **Settings → Variables and Secrets → Add**:
 - 투표 페이지: `https://swing-awards-vote.pages.dev/`
 - 결과 페이지: `https://swing-awards-vote.pages.dev/results` (빔프로젝터에 띄우기)
 - 진행자 페이지: `https://swing-awards-vote.pages.dev/admin`
+- 결과 발표 무대: `https://swing-awards-vote.pages.dev/reveal` (진행자 비밀번호로 잠금 해제 → `👑 최애 리더 공개` / `🌹 최애 팔뤄 공개`; `/admin` 상단 `🎬 결과 발표 페이지 열기` 버튼)
 - [ ] `/admin` 로그인 → 행사 타이틀·부제·공지(예: “23:00 투표 마감!”) 저장
 - [ ] 테스트 투표 1건을 실제로 넣어 완료 화면 → `/results` 반영 확인 → **삭제** 버튼으로 테스트 데이터 정리
 - [ ] 투표 페이지 링크를 단톡방/QR로 공유
 - [ ] 시상식 시작: `/admin`에서 **투표 닫기** → `/results` 새로고침 → 시상
+- [ ] 결과 발표: `/reveal` 로그인 → 두 카드는 `🏆 ?` 베일 상태로 시작 → 무대에서 `👑 최애 리더 공개` / `🌹 최애 팔뤄 공개`(또는 `둘 다 공개`) → 발표 후 `다시 가리기`로 리허설 가능
 - [ ] 백업: `/admin` → **CSV 다운로드**
 - [ ] 공유 썸네일(카카오톡 OG)을 쓰려면 `index.html`·`results.html`의 `og:image`를 배포 후 `https://swing-awards-vote.pages.dev/assets/og-awards.png` 절대 주소로 바꿔 주세요. (지금은 상대 경로)
 
@@ -223,11 +241,11 @@ Pages 프로젝트 → **Settings → Variables and Secrets → Add**:
 # 1) 미리보기(데모) 모드 — 서버 없이 화면·흐름 확인 (localStorage에만 저장, 샘플 12표)
 cd swing-awards-vote
 python3 -m http.server 8000
-# → http://localhost:8000/  ·  http://localhost:8000/results.html  ·  http://localhost:8000/admin.html (아무 비밀번호나 통과)
+# → http://localhost:8000/  ·  http://localhost:8000/results.html  ·  http://localhost:8000/admin.html  ·  http://localhost:8000/reveal.html (아무 비밀번호나 통과)
 
 # 2) 실제 Functions + D1 어댑터로 로컬 실행 (Node 22+ 필요 · node:sqlite 사용)
 node tests/serve.mjs 8787 test-pass-1234
-# → http://127.0.0.1:8787/  ·  /results  ·  /admin (비밀번호 test-pass-1234)
+# → http://127.0.0.1:8787/  ·  /results  ·  /admin  ·  /reveal (비밀번호 test-pass-1234)
 # (또는 Cloudflare CLI가 있으면) npx wrangler pages dev . --d1=DB=<로컬 D1 이름 또는 ID> --binding ADMIN_PASSWORD=test1234
 ```
 
@@ -241,14 +259,14 @@ node tests/serve.mjs 8787 test-pass-1234
 node tests/api.test.mjs
 
 # 2) 문법 체크
-for f in demo.js common.js app.js results.js admin.js functions/_lib/*.js functions/api/*.js functions/api/admin/*.js "functions/api/admin/votes/[id].js" "functions/api/admin/votes/index.js"; do node --check "$f"; done
+for f in demo.js common.js app.js results.js reveal.js admin.js functions/_lib/*.js functions/api/*.js functions/api/admin/*.js "functions/api/admin/votes/[id].js" "functions/api/admin/votes/index.js"; do node --check "$f"; done
 
-# 3) E2E + 미리보기 스크린샷 (Python playwright + Chromium) — 210개
+# 3) E2E + 미리보기 스크린샷 (Python playwright + Chromium) — 258개
 python3 tests/e2e.py
 ```
 
 - `tests/api.test.mjs`: 익명/닉네임 배타성, 입력 검증, `target_key` 정규화 집계, 대표 표기 선택, 동률 순위, 한 마디 최신순, **닉네임 마스킹·익명 키·공개 응답 실명 비노출·관리자 실명 유지**, **중복 투표 방지(쿠키 `av_voted` · 닉네임 중복 · 익명 다수 · `alreadyVoted`)**, 관리자 인증·설정·열기/닫기·삭제, DB/비밀번호 누락 처리, **관리자 전용 직접 추가(`POST /api/admin/votes`): 미인증 401 · 같은 닉네임 연속 추가 · 쿠키/마감 상태 무시 · 별칭 합산 결과 반영 · 일반 투표 중복 차단 유지**
-- `tests/e2e.py`: 모바일 390×844 투표 플로우 전체(체크박스 배타성·검증·중복 클릭 방지·완료 화면·**제출 후 재방문 잠금 카드·쿠키 잠금**), 결과 페이지(**리더·팔뤄 분리 랭킹·섹션별 기준 비율**·탭·계단형 시상식대·모바일 3열 배치·모자이크·실명 미노출·후보 필터·10초 자동 갱신·새로고침), 데스크톱 1280×800(**두 시상식대 2열 동시 노출**), 관리자(로그인·열기/닫기·설정·실명 노출·CSV·삭제·로그아웃·**직접 추가로 같은 사람/같은 닉네임 2표 연속 → 목록·통계·`/results` 반영**), 데모 모드, OG 이미지 생성
+- `tests/e2e.py`: 모바일 390×844 투표 플로우 전체(체크박스 배타성·검증·중복 클릭 방지·완료 화면·**제출 후 재방문 잠금 카드·쿠키 잠금**), 결과 페이지(**리더·팔뤄 분리 랭킹·섹션별 기준 비율**·탭·계단형 시상식대·모바일 3열 배치·모자이크·실명 미노출·후보 필터·10초 자동 갱신·새로고침), 데스크톱 1280×800(**두 시상식대 2열 동시 노출**), 관리자(로그인·열기/닫기·설정·실명 노출·CSV·삭제·로그아웃·**직접 추가로 같은 사람/같은 닉네임 2표 연속 → 목록·통계·`/results` 반영**·**🎬 결과 발표 페이지 열기 링크**), **발표 페이지 `/reveal`(미인증 잠금 화면·실명 미노출·로그인 후 베일→리더 공개→팔뤄 공개→둘 다 공개→다시 가리기·전체 투표 대비 %·부문 보조 %·공동 1위·1280×800·1920×1080 한 화면·모바일 390 가로 넘침 0)**, 데모 모드(발표 페이지 포함), OG 이미지 생성
 - 스크린샷은 `previews/`에 저장됩니다. (`previews/`는 저장소에 올리지 않습니다.)
 
 ## 동작 메모 · 주의사항
@@ -261,3 +279,4 @@ python3 tests/e2e.py
 - **포디움 vs 순위표**: 동률일 때 순위표는 공동 순위(1, 1, 3…), 포디움은 자리 순서대로 1·2·3위 메달을 답니다.
 - **닉네임 마스킹 범위**: 공개 결과(`/api/results`·`/results`)에만 적용됩니다. 보낸 사람(`from.`)과 한 마디 본문, `/api/votes` 응답(본인이 방금 보낸 완료 화면), `/admin`·`/api/admin/votes`(CSV 포함)는 원본 그대로입니다. 1글자 닉네임은 첫 글자만 보입니다.
 - **OG 이미지**: `assets/og-awards.png`(1200×630)는 `tests/e2e.py`의 `[C]` 단계에서 다시 만들 수 있습니다.
+- **발표 페이지(`/reveal`) 스포일러 방지**: 데이터는 공개 `/api/results`가 아닌 진행자 전용 `GET /api/admin/votes`에서만 받습니다. 미인증 상태에서는 정적 HTML에 실명·결과가 없고, 로그인 후에도 카드를 공개하기 전까지는 실명·득표율을 DOM에 넣지 않습니다(베일 `🏆 ?`). 관리자 세션이 만료돼 401이 나면 결과를 지우고 잠금 화면으로 돌아갑니다. `/results`(공개 모자이크)와 `/`(투표)는 그대로입니다.

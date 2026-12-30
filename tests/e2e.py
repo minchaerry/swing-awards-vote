@@ -1014,6 +1014,300 @@ def run_live(browser):
     check("관리자 직접 추가 화면 콘솔 오류 없음", len(errors_d) == 0, errors_d)
     ctx_d.close()
 
+    # ---------- 11) 결과 발표 전용 페이지 (/reveal) ----------
+    print("\n=== [11] 결과 발표 페이지 /reveal ===")
+    # 이 시점 상태: 전체 17표 (리더 11 · 팔뤄 6) — 리더 1위 스윙보리 6표, 팔뤄 1위 피쉬테일 3표
+    ctx, page, errors = new_page(browser, 1280, 800, 1)
+    page.goto(BASE + "/reveal", wait_until="networkidle")
+    page.wait_for_selector("#lockScreen:not([hidden])", timeout=8000)
+    page.wait_for_timeout(300)
+    check("발표 페이지 미인증: 발표 전 잠금 화면 표시 · 무대 숨김", page.locator("#lockScreen").is_visible() and page.locator("#revealStage").is_hidden())
+    check("발표 페이지 robots noindex, nofollow", page.get_attribute('meta[name="robots"]', "content") == "noindex, nofollow")
+    lock_text = " ".join(page.inner_text("#lockScreen").split())
+    check("잠금 화면 문구 — 발표 전 잠금 화면 · 진행자 비밀번호 안내", "발표 전 잠금 화면" in lock_text and "진행자 비밀번호를 입력하면 시상식 결과가 열립니다" in lock_text, lock_text)
+    lock_html = page.content()
+    check(
+        "미인증 잠금 화면 DOM에 실명·결과 미노출",
+        all(n not in lock_html for n in ("스윙보리", "피쉬테일", "린디루나", "재즈핸즈", "부기우기", "로즈스텝", "기업사장"))
+        and "35.3" not in lock_html
+        and "17.6" not in lock_html,
+    )
+    check("잠금 화면 1280 가로 넘침 없음", page.evaluate("document.documentElement.scrollWidth") == 1280)
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-reveal-locked.png"), full_page=False)
+
+    page.click("#lockBtn")
+    page.wait_for_selector("#lockError:not([hidden])")
+    check("빈 비밀번호 → 잠금 화면 안내", page.inner_text("#lockError") == "비밀번호를 입력해 주세요.", page.inner_text("#lockError"))
+    page.fill("#lockPassword", "wrong-pw")
+    page.click("#lockBtn")
+    page.wait_for_function("document.getElementById('lockError').textContent === '비밀번호가 맞지 않아요.'", timeout=5000)
+    check("틀린 비밀번호 → 오류 · 무대는 계속 잠김", page.locator("#revealStage").is_hidden() and page.locator("#lockScreen").is_visible())
+
+    page.fill("#lockPassword", ADMIN_PW)
+    page.click("#lockBtn")
+    page.wait_for_selector("#revealStage:not([hidden])", timeout=8000)
+    page.wait_for_timeout(450)
+    check("진행자 로그인 → 시상식 무대 열림 · 잠금 화면 숨김", page.locator("#revealStage").is_visible() and page.locator("#lockScreen").is_hidden())
+    check(
+        "무대 공식 포스터 헤더 — SWING FRIENDS 로고 · Goodbye 스크립트 · 어워드 타이틀 · 날짜 · SWING TIME BAR",
+        page.get_attribute(".reveal-header .poster-logo", "alt") == "SWING FRIENDS"
+        and " ".join(page.inner_text(".reveal-header .poster-script").split()) == "Goodbye 2026, Hello 2027"
+        and page.inner_text("#revealEventTitle") == "2026 스윙프렌즈 연말파티"
+        and "2026. 12. 31. (목)" in page.inner_text(".reveal-header .poster-meta")
+        and "SWING TIME BAR" in page.inner_text(".reveal-header .poster-meta"),
+        page.inner_text(".reveal-header"),
+    )
+    check(
+        "두 수상자 카드 제목 — 올해의 최애 리더 · 올해의 최애 팔뤄",
+        "올해의 최애 리더" in page.inner_text("#leaderCard") and "올해의 최애 팔뤄" in page.inner_text("#followerCard"),
+    )
+    check(
+        "초기 베일 상태: 두 카드 모두 가림(🏆 ?) · 수상자 영역 없음",
+        page.get_attribute("#leaderCard", "data-state") == "veiled"
+        and page.get_attribute("#followerCard", "data-state") == "veiled"
+        and page.locator("#leaderCard .reveal-veil").is_visible()
+        and page.locator("#followerCard .reveal-veil").is_visible()
+        and "?" in page.inner_text("#leaderCard .reveal-veil")
+        and "🏆" in page.inner_text("#leaderCard .reveal-veil")
+        and page.locator(".reveal-winner").count() == 0,
+    )
+    veil_html = page.content()
+    check(
+        "베일 상태 DOM에 실명·득표율 미노출",
+        all(n not in veil_html for n in ("스윙보리", "피쉬테일", "린디루나", "재즈핸즈", "부기우기", "로즈스텝", "기업사장"))
+        and "35.3" not in veil_html
+        and "17.6" not in veil_html,
+    )
+    check(
+        "발표 컨트롤 4종 — 최애 리더 공개 · 최애 팔뤄 공개 · 둘 다 공개 · 다시 가리기",
+        page.inner_text("#revealLeaderBtn") == "👑 최애 리더 공개"
+        and page.inner_text("#revealFollowerBtn") == "🌹 최애 팔뤄 공개"
+        and "둘 다 공개" in page.inner_text("#revealBothBtn")
+        and page.inner_text("#hideAllBtn") == "다시 가리기",
+        (page.inner_text("#revealLeaderBtn"), page.inner_text("#revealFollowerBtn"), page.inner_text("#revealBothBtn"), page.inner_text("#hideAllBtn")),
+    )
+    check(
+        "유틸리티 — 새로고침 버튼 · 관리자로 돌아가기(/admin)",
+        page.locator("#revealRefreshBtn").is_visible()
+        and page.get_attribute("#toAdminLink", "href") == "/admin"
+        and "관리자로 돌아가기" in page.inner_text("#toAdminLink"),
+    )
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-reveal-veiled.png"), full_page=False)
+
+    # 리더 공개
+    page.click("#revealLeaderBtn")
+    page.wait_for_selector("#leaderCard .reveal-winner", timeout=5000)
+    page.wait_for_timeout(700)
+    lt_text = " ".join(page.inner_text("#leaderCard").split())
+    lt_pct = "".join(page.inner_text("#leaderCard .reveal-pct").split())
+    check(
+        "리더 공개 → 베일이 걷히고 팔뤄 카드는 그대로 베일",
+        page.get_attribute("#leaderCard", "data-state") == "revealed"
+        and page.locator("#leaderCard .reveal-veil").count() == 0
+        and page.get_attribute("#followerCard", "data-state") == "veiled"
+        and page.locator("#followerCard .reveal-veil").is_visible(),
+    )
+    check("리더 1위 닉네임 전체 공개 — 스윙보리 (모자이크 없음)", page.locator("#leaderCard .reveal-name").all_inner_texts() == ["스윙보리"] and "●" not in lt_text, lt_text)
+    check(
+        "리더 1위 전체 투표 수 대비 득표율 — 6/17 = 35.3% · 전체 17표 중 6표",
+        lt_pct == "35.3%" and page.inner_text("#leaderCard .reveal-total") == "전체 17표 중 6표",
+        (lt_pct, page.inner_text("#leaderCard .reveal-total")),
+    )
+    check("리더 부문 보조 표기 — (리더 부문 11표 중 54.5%)", page.inner_text("#leaderCard .reveal-role-note") == "(리더 부문 11표 중 54.5%)", page.inner_text("#leaderCard .reveal-role-note"))
+    check("리더 공개 시점에 팔뤄 실명은 아직 DOM에 없음", "피쉬테일" not in page.content() and "부기우기" not in page.content())
+
+    # 팔뤄 공개
+    page.click("#revealFollowerBtn")
+    page.wait_for_selector("#followerCard .reveal-winner", timeout=5000)
+    page.wait_for_timeout(700)
+    ft_pct = "".join(page.inner_text("#followerCard .reveal-pct").split())
+    check(
+        "팔뤄 공개 → 팔뤄 1위 닉네임 전체 공개 — 피쉬테일",
+        page.get_attribute("#followerCard", "data-state") == "revealed" and page.locator("#followerCard .reveal-name").all_inner_texts() == ["피쉬테일"],
+        page.locator("#followerCard .reveal-name").all_inner_texts(),
+    )
+    check(
+        "팔뤄 1위 전체 투표 수 대비 득표율 — 3/17 = 17.6% · 전체 17표 중 3표",
+        ft_pct == "17.6%" and page.inner_text("#followerCard .reveal-total") == "전체 17표 중 3표",
+        (ft_pct, page.inner_text("#followerCard .reveal-total")),
+    )
+    check("팔뤄 부문 보조 표기 — (팔뤄 부문 6표 중 50%)", page.inner_text("#followerCard .reveal-role-note") == "(팔뤄 부문 6표 중 50%)", page.inner_text("#followerCard .reveal-role-note"))
+    check(
+        "공개 후에도 딱 두 카드만 — 공동 1위 배지 · 전체 순위표 · 한 마디 피드 없음",
+        page.locator(".reveal-tie-badge").count() == 0 and page.locator(".rank-list").count() == 0 and page.locator(".message-card").count() == 0,
+    )
+
+    # 데스크톱 1280×800 — 둘 다 공개 상태 (컨페티 한 번 더)
+    page.click("#revealBothBtn")
+    page.wait_for_timeout(450)
+    lb, fb = page.locator("#leaderCard").bounding_box(), page.locator("#followerCard").bounding_box()
+    cb = page.locator(".reveal-controls").bounding_box()
+    check(
+        "데스크톱 1280: 두 수상자 카드 2열 나란히 · 같은 높이",
+        abs(lb["y"] - fb["y"]) <= 2 and abs(lb["height"] - fb["height"]) <= 2 and lb["x"] + lb["width"] <= fb["x"] + 1,
+        (lb, fb),
+    )
+    check(
+        "데스크톱 1280×800: 스크롤 없이 헤더 · 두 카드 · 컨트롤 한 화면에 꽉",
+        page.evaluate("document.documentElement.scrollHeight") <= 800
+        and page.evaluate("document.documentElement.scrollWidth") == 1280
+        and lb["y"] + lb["height"] <= 800
+        and fb["y"] + fb["height"] <= 800
+        and cb["y"] + cb["height"] <= 800,
+        (page.evaluate("document.documentElement.scrollHeight"), lb, fb, cb),
+    )
+    check("데스크톱 카드가 화면을 크게 채움 (높이 ≥ 480)", lb["height"] >= 480 and fb["height"] >= 480, (lb["height"], fb["height"]))
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-reveal-desktop.png"), full_page=False)
+
+    # 1920×1080 빔프로젝터
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.wait_for_timeout(400)
+    lb2, fb2 = page.locator("#leaderCard").bounding_box(), page.locator("#followerCard").bounding_box()
+    cb2 = page.locator(".reveal-controls").bounding_box()
+    check(
+        "1920×1080 빔프로젝터: 스크롤 없이 두 카드 + 컨트롤 한 화면",
+        page.evaluate("document.documentElement.scrollHeight") <= 1080
+        and page.evaluate("document.documentElement.scrollWidth") == 1920
+        and lb2["y"] + lb2["height"] <= 1080
+        and fb2["y"] + fb2["height"] <= 1080
+        and cb2["y"] + cb2["height"] <= 1080,
+        (page.evaluate("document.documentElement.scrollHeight"), lb2, cb2),
+    )
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_timeout(300)
+
+    # 다시 가리기 / 둘 다 공개
+    page.click("#hideAllBtn")
+    page.wait_for_timeout(250)
+    check(
+        "다시 가리기 → 두 카드 모두 베일 · 실명 DOM에서 사라짐",
+        page.get_attribute("#leaderCard", "data-state") == "veiled"
+        and page.get_attribute("#followerCard", "data-state") == "veiled"
+        and page.locator(".reveal-winner").count() == 0
+        and "스윙보리" not in page.content()
+        and "피쉬테일" not in page.content(),
+    )
+    page.click("#revealBothBtn")
+    page.wait_for_timeout(700)
+    check(
+        "둘 다 공개 → 두 카드 동시에 공개 · 실명 전체 공개",
+        page.get_attribute("#leaderCard", "data-state") == "revealed"
+        and page.get_attribute("#followerCard", "data-state") == "revealed"
+        and page.locator("#leaderCard .reveal-name").all_inner_texts() == ["스윙보리"]
+        and page.locator("#followerCard .reveal-name").all_inner_texts() == ["피쉬테일"],
+    )
+
+    # 동점(공동 1위) — 관리자 API로 기업사장에 4표 더해 스윙보리(6표)와 동점 만들기
+    r_login = requests.post(BASE + "/api/admin/login", json={"password": ADMIN_PW}, timeout=10)
+    sc = r_login.headers.get("set-cookie", "")
+    token = sc.split("av_admin=")[1].split(";")[0] if "av_admin=" in sc else ""
+    adm_headers = {"Cookie": "av_admin=" + token}
+    added_ids = []
+    for _ in range(4):
+        r_add = requests.post(BASE + "/api/admin/votes", json={"isAnonymous": True, "targetRole": "leader", "targetName": "기업사장"}, headers=adm_headers, timeout=10)
+        if r_add.status_code == 201:
+            added_ids.append(r_add.json()["vote"]["id"])
+    check("동점 확인용 기업사장 4표 추가 (관리자 API)", len(added_ids) == 4, added_ids)
+    page.click("#revealRefreshBtn")
+    page.wait_for_function("document.querySelectorAll('#leaderCard .reveal-name').length === 2", timeout=5000)
+    page.wait_for_timeout(650)
+    tie_names = page.locator("#leaderCard .reveal-name").all_inner_texts()
+    tie_pct = "".join(page.inner_text("#leaderCard .reveal-pct").split())
+    check(
+        "공동 1위: '공동 1위' 배지 + 두 닉네임 모두 전체 공개",
+        page.locator("#leaderCard .reveal-tie-badge").is_visible()
+        and "공동 1위" in page.inner_text("#leaderCard .reveal-tie-badge")
+        and tie_names == ["스윙보리", "기업사장"],
+        (tie_names, " ".join(page.inner_text("#leaderCard").split())),
+    )
+    check(
+        "공동 1위 득표율 — 6/21 = 28.6% · 전체 21표 중 6표 · (리더 부문 15표 중 40%)",
+        tie_pct == "28.6%"
+        and page.inner_text("#leaderCard .reveal-total") == "전체 21표 중 6표"
+        and page.inner_text("#leaderCard .reveal-role-note") == "(리더 부문 15표 중 40%)",
+        (tie_pct, page.inner_text("#leaderCard .reveal-total"), page.inner_text("#leaderCard .reveal-role-note")),
+    )
+    check(
+        "동점이어도 팔뤄 카드는 그대로 · 1280×800 안에 넘침 없음",
+        page.locator("#followerCard .reveal-name").all_inner_texts() == ["피쉬테일"]
+        and page.evaluate("document.documentElement.scrollHeight") <= 800
+        and page.evaluate("document.documentElement.scrollWidth") == 1280,
+    )
+    page.screenshot(path=os.path.join(PREVIEWS, "preview-reveal-tie-desktop.png"), full_page=False)
+    ok_del = True
+    for vid in added_ids:
+        r_del = requests.delete(BASE + "/api/admin/votes/" + str(vid), headers=adm_headers, timeout=10)
+        ok_del = ok_del and r_del.status_code == 200
+    page.click("#revealRefreshBtn")
+    page.wait_for_function("document.querySelectorAll('#leaderCard .reveal-name').length === 1", timeout=5000)
+    page.wait_for_timeout(400)
+    check(
+        "동점 표 정리 후 단독 1위 복귀 — 스윙보리 · 6/17 35.3% · 공동 1위 배지 없음",
+        ok_del
+        and page.locator("#leaderCard .reveal-tie-badge").count() == 0
+        and page.locator("#leaderCard .reveal-name").all_inner_texts() == ["스윙보리"]
+        and "".join(page.inner_text("#leaderCard .reveal-pct").split()) == "35.3%",
+    )
+    check("발표 무대 콘솔 오류 없음", len(errors) == 0, errors)
+    ctx.close()
+
+    # 관리자 페이지 상단 '🎬 결과 발표 페이지 열기' 링크 → /reveal
+    ctx_a, page_a, errors_a = new_page(browser, 1280, 800, 1)
+    page_a.goto(BASE + "/admin", wait_until="networkidle")
+    page_a.fill("#loginPassword", ADMIN_PW)
+    page_a.click("#loginBtn")
+    page_a.wait_for_selector("#dashboard:not([hidden])", timeout=8000)
+    page_a.wait_for_timeout(250)
+    link = page_a.locator("#toRevealLink")
+    check(
+        "관리자 상단에 '🎬 결과 발표 페이지 열기' 링크(/reveal)",
+        link.is_visible() and link.get_attribute("href") == "/reveal" and "🎬 결과 발표 페이지 열기" in " ".join(link.inner_text().split()),
+        link.inner_text(),
+    )
+    link.click()
+    page_a.wait_for_selector("#revealStage:not([hidden])", timeout=8000)
+    page_a.wait_for_timeout(300)
+    check(
+        "관리자 링크 클릭 → /reveal 무대 진입 (로그인 유지 · 처음엔 베일 상태)",
+        page_a.url.rstrip("/").endswith("/reveal") and page_a.locator("#revealStage").is_visible() and page_a.get_attribute("#leaderCard", "data-state") == "veiled",
+        page_a.url,
+    )
+    check("관리자 → 발표 페이지 이동 콘솔 오류 없음", len(errors_a) == 0, errors_a)
+    ctx_a.close()
+
+    # 모바일 390 — 잠금 화면 → 로그인 → 베일 → 둘 다 공개
+    ctx_m, page_m, errors_m = new_page(browser, 390, 844, 2)
+    page_m.goto(BASE + "/reveal", wait_until="networkidle")
+    page_m.wait_for_selector("#lockScreen:not([hidden])", timeout=8000)
+    page_m.wait_for_timeout(250)
+    check("모바일 잠금 화면: 가로 넘침 없음 (390)", page_m.evaluate("document.documentElement.scrollWidth") == 390)
+    page_m.fill("#lockPassword", ADMIN_PW)
+    page_m.click("#lockBtn")
+    page_m.wait_for_selector("#revealStage:not([hidden])", timeout=8000)
+    page_m.wait_for_timeout(300)
+    page_m.click("#revealBothBtn")
+    page_m.wait_for_timeout(700)
+    mlb, mfb = page_m.locator("#leaderCard").bounding_box(), page_m.locator("#followerCard").bounding_box()
+    check("모바일 390: 두 카드가 세로로 위·아래 배치", abs(mlb["x"] - mfb["x"]) <= 2 and mlb["y"] + mlb["height"] <= mfb["y"] + 1, (mlb, mfb))
+    check(
+        "모바일 390: 가로 넘침 0 · 두 카드 모두 화면 폭 안에",
+        page_m.evaluate("document.documentElement.scrollWidth") == 390
+        and mlb["x"] >= 0
+        and mlb["x"] + mlb["width"] <= 390
+        and mfb["x"] + mfb["width"] <= 390,
+        (page_m.evaluate("document.documentElement.scrollWidth"), mlb, mfb),
+    )
+    check(
+        "모바일에서도 실명·전체 대비 득표율 공개 (스윙보리 35.3% · 피쉬테일 17.6%)",
+        page_m.locator("#leaderCard .reveal-name").all_inner_texts() == ["스윙보리"]
+        and page_m.locator("#followerCard .reveal-name").all_inner_texts() == ["피쉬테일"]
+        and "".join(page_m.inner_text("#leaderCard .reveal-pct").split()) == "35.3%"
+        and "".join(page_m.inner_text("#followerCard .reveal-pct").split()) == "17.6%",
+    )
+    page_m.screenshot(path=os.path.join(PREVIEWS, "preview-reveal-mobile.png"), full_page=True)
+    check("발표 페이지 모바일 콘솔 오류 없음", len(errors_m) == 0, errors_m)
+    ctx_m.close()
+
 
 def run_demo(browser):
     print("\n=== [B] 미리보기(데모) 모드 — /api 가 없는 localhost ===")
@@ -1132,7 +1426,46 @@ def run_demo(browser):
         "8표" in lp1_after and "88.9%" in lp1_after and "스윙보리" not in page.content(),
         lp1_after,
     )
+
+    # 데모: 결과 발표 페이지 (/reveal.html) — 진행자 세션이 있으니 바로 무대
+    page.goto(DEMO_BASE + "/reveal.html", wait_until="networkidle")
+    page.wait_for_selector("#revealStage:not([hidden])", timeout=6000)
+    page.wait_for_timeout(300)
+    check(
+        "데모 발표 페이지: 미리보기 배지 + 초기 베일 상태",
+        page.locator("#previewBadge").is_visible() and page.get_attribute("#leaderCard", "data-state") == "veiled" and page.locator(".reveal-winner").count() == 0,
+    )
+    page.click("#revealBothBtn")
+    page.wait_for_timeout(700)
+    demo_l_pct = "".join(page.inner_text("#leaderCard .reveal-pct").split())
+    demo_f_pct = "".join(page.inner_text("#followerCard .reveal-pct").split())
+    check(
+        "데모 발표 페이지: 둘 다 공개 → 스윙보리 · 피쉬테일 실명 + 전체 대비 % (스윙보리 8/15 53.3% · 피쉬테일 3/15 20%)",
+        page.locator("#leaderCard .reveal-name").all_inner_texts() == ["스윙보리"]
+        and page.locator("#followerCard .reveal-name").all_inner_texts() == ["피쉬테일"]
+        and demo_l_pct == "53.3%"
+        and demo_f_pct == "20%",
+        (demo_l_pct, demo_f_pct),
+    )
     ctx.close()
+
+    # 데모: 로그인 전에는 잠금 화면 (새 브라우저)
+    ctx_d2, page_d2, errors_d2 = new_page(browser, 390, 844, 2)
+    page_d2.goto(DEMO_BASE + "/reveal.html", wait_until="networkidle")
+    page_d2.wait_for_selector("#lockScreen:not([hidden])", timeout=6000)
+    check(
+        "데모 발표 페이지: 로그인 전 잠금 화면 + 아무 비밀번호 안내",
+        page_d2.locator("#lockDemoHint").is_visible() and "아무 비밀번호나" in page_d2.inner_text("#lockDemoHint") and page_d2.locator("#revealStage").is_hidden(),
+    )
+    page_d2.fill("#lockPassword", "demo")
+    page_d2.click("#lockBtn")
+    page_d2.wait_for_selector("#revealStage:not([hidden])", timeout=6000)
+    check(
+        "데모 발표 페이지: 아무 비밀번호나 통과 → 베일 상태 무대",
+        page_d2.locator("#revealStage").is_visible() and page_d2.get_attribute("#leaderCard", "data-state") == "veiled" and "스윙보리" not in page_d2.content(),
+    )
+    check("데모 발표 페이지 콘솔 오류 없음", len(errors_d2) == 0, errors_d2)
+    ctx_d2.close()
 
 
 def make_og_image(browser):

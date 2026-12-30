@@ -73,6 +73,7 @@ function serveStatic(req, res, pathname) {
   if (pathname === '/' || pathname === '/index.html') rel = 'index.html';
   else if (pathname === '/results' || pathname === '/results/') rel = 'results.html';
   else if (pathname === '/admin' || pathname === '/admin/') rel = 'admin.html';
+  else if (pathname === '/reveal' || pathname === '/reveal/') rel = 'reveal.html';
   else rel = pathname.replace(/^\/+/, '');
 
   const filePath = path.resolve(ROOT, rel);
