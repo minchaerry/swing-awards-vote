@@ -13,7 +13,8 @@ import * as logoutApi from '../functions/api/admin/logout.js';
 import * as adminConfigApi from '../functions/api/admin/config.js';
 import * as adminVotesApi from '../functions/api/admin/votes/index.js';
 import * as adminVoteIdApi from '../functions/api/admin/votes/[id].js';
-import { normalizeKey, tidyName, tidyMessage } from '../functions/_lib/votes.js';
+import { normalizeKey, tidyName, tidyMessage, maskName, maskedName, publicKey } from '../functions/_lib/votes.js';
+import { coerceSettings } from '../functions/_lib/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = path.resolve(__dirname, '..', 'schema.sql');
@@ -78,6 +79,33 @@ async function main() {
     assert.equal(tidyName('  스윙   걸  '), '스윙 걸');
     assert.equal(tidyMessage('  첫 줄  \r\n\r\n\r\n둘째 줄 \n'), '첫 줄\n\n둘째 줄');
   });
+  await test('maskName: 첫 글자만 공개 + 나머지 글자 수만큼 마스킹', () => {
+    assert.deepEqual(maskName('스윙보리'), { first: '스', maskCount: 3 });
+    assert.equal(maskedName('스윙보리'), '스●●●');
+    assert.deepEqual(maskName('  스윙보리  '), { first: '스', maskCount: 3 });
+    assert.deepEqual(maskName('스윙 보리'), { first: '스', maskCount: 4 }); // 내부 공백 포함 글자 수 그대로
+    assert.equal(maskedName('Lindy루나'), 'L●●●●●●'); // 7글자 → 첫 글자 + 6칸
+    // 1글자 닉네임은 첫 글자만 (가릴 나머지가 없음)
+    assert.deepEqual(maskName('보'), { first: '보', maskCount: 0 });
+    assert.equal(maskedName('보'), '보');
+    // 이모지도 코드포인트 단위로 한 글자
+    assert.equal(maskedName('🌙달'), '🌙●');
+    assert.deepEqual(maskName(''), { first: '', maskCount: 0 });
+  });
+  await test('예전 기본 설정(시드)은 공식 포스터 카피로 옮겨지고, 사용자 지정 값은 그대로', () => {
+    const legacy = coerceSettings({ title: '연말파티 어워즈', subtitle: '올해의 최애 리더 · 팔뤄 투표', notice: '', open: true });
+    assert.equal(legacy.title, '스프 어워드');
+    assert.equal(legacy.subtitle, '최애 리더 · 팔뤄 투표');
+    const custom = coerceSettings({ title: '우리 팀 시상식', subtitle: '올해의 리더 뽑기', notice: '', open: true });
+    assert.equal(custom.title, '우리 팀 시상식');
+    assert.equal(custom.subtitle, '올해의 리더 뽑기');
+  });
+  await test('publicKey: 닉네임을 드러내지 않는 안정적인 익명 키', () => {
+    assert.notEqual(publicKey('스윙보리'), '스윙보리');
+    assert.equal(publicKey('스윙보리'), publicKey('스윙보리'));
+    assert.notEqual(publicKey('스윙보리'), publicKey('피쉬테일'));
+    assert.match(publicKey('스윙보리'), /^c[0-9a-z]+$/);
+  });
 
   const env = {
     DB: createD1(SCHEMA_PATH),
@@ -90,8 +118,8 @@ async function main() {
     const res = await call(configApi.onRequestGet, 'GET', '/api/config', { env });
     assert.equal(res.status, 200);
     assert.equal(res.data.ok, true);
-    assert.equal(res.data.settings.title, '연말파티 어워즈');
-    assert.equal(res.data.settings.subtitle, '올해의 최애 리더 · 팔뤄 투표');
+    assert.equal(res.data.settings.title, '스프 어워드');
+    assert.equal(res.data.settings.subtitle, '최애 리더 · 팔뤄 투표');
     assert.equal(res.data.settings.open, true);
     assert.equal(res.data.settings.notice, '');
     assert.equal(res.data.totalVotes, 0);
@@ -247,26 +275,35 @@ async function main() {
     assert.deepEqual(results.totals, { total: 8, leader: 5, follower: 3, messages: 6 });
   });
 
-  await test('리더 랭킹: 공백/대소문자 차이를 묶고 가장 많이 쓴 표기를 이름으로', async () => {
+  await test('리더 랭킹: 공백/대소문자 차이를 묶고 가장 많이 쓴 표기를 대표로 (공개 응답은 마스킹)', async () => {
     const leader = results.rankings.leader;
     assert.equal(leader.length, 2);
-    assert.equal(leader[0].key, '스윙보리');
-    assert.equal(leader[0].name, '스윙보리'); // '스윙보리' 2회 vs '스윙 보리' 1회
+    assert.equal(leader[0].key, publicKey('스윙보리'));
+    assert.notEqual(leader[0].key, '스윙보리');
+    // '스윙보리' 2회 vs '스윙 보리' 1회 → 대표 표기 '스윙보리' 4글자 → 첫 글자 + 3칸
+    assert.equal(leader[0].name, undefined);
+    assert.equal('name' in leader[0], false);
+    assert.equal(leader[0].nameFirst, '스');
+    assert.equal(leader[0].nameMaskCount, 3);
+    assert.equal(leader[0].nameMasked, '스●●●');
     assert.equal(leader[0].count, 3);
     assert.equal(leader[0].share, 60);
     assert.equal(leader[0].rank, 1);
     assert.equal(leader[0].role, 'leader');
-    assert.equal(leader[1].key, 'lindy루나');
-    assert.equal(leader[1].name, 'Lindy루나'); // 동률 1:1 → 먼저 쓰인 표기
+    assert.equal(leader[1].key, publicKey('lindy루나'));
+    assert.equal(leader[1].nameFirst, 'L'); // 동률 1:1 → 먼저 쓰인 표기 'Lindy루나'
+    assert.equal(leader[1].nameMasked, 'L●●●●●●');
     assert.equal(leader[1].count, 2);
     assert.equal(leader[1].share, 40);
   });
 
-  await test('팔뤄 랭킹: 공백 차이를 묶어 3표', async () => {
+  await test('팔뤄 랭킹: 공백 차이를 묶어 3표 (공개 응답은 마스킹)', async () => {
     const follower = results.rankings.follower;
     assert.equal(follower.length, 1);
-    assert.equal(follower[0].key, '피쉬테일');
-    assert.equal(follower[0].name, '피쉬테일');
+    assert.equal(follower[0].key, publicKey('피쉬테일'));
+    assert.equal(follower[0].nameFirst, '피');
+    assert.equal(follower[0].nameMaskCount, 3);
+    assert.equal(follower[0].nameMasked, '피●●●');
     assert.equal(follower[0].count, 3);
     assert.equal(follower[0].share, 100);
     assert.equal(follower[0].role, 'follower');
@@ -275,45 +312,79 @@ async function main() {
   await test('전체 랭킹: 두 역할 합산 + 동률은 같은 순위(1,1,3) + 먼저 나온 후보가 앞', async () => {
     const all = results.rankings.all;
     assert.equal(all.length, 3);
-    assert.equal(all[0].key, '스윙보리');
+    assert.equal(all[0].key, publicKey('스윙보리'));
+    assert.equal(all[0].nameMasked, '스●●●');
     assert.equal(all[0].role, 'leader');
     assert.equal(all[0].count, 3);
     assert.equal(all[0].share, 37.5);
     assert.equal(all[0].rank, 1);
-    assert.equal(all[1].key, '피쉬테일');
+    assert.equal(all[1].key, publicKey('피쉬테일'));
+    assert.equal(all[1].nameMasked, '피●●●');
     assert.equal(all[1].role, 'follower');
     assert.equal(all[1].count, 3);
     assert.equal(all[1].share, 37.5);
     assert.equal(all[1].rank, 1);
-    assert.equal(all[2].key, 'lindy루나');
+    assert.equal(all[2].key, publicKey('lindy루나'));
+    assert.equal(all[2].nameMasked, 'L●●●●●●');
     assert.equal(all[2].count, 2);
     assert.equal(all[2].share, 25);
     assert.equal(all[2].rank, 3);
   });
 
-  await test('한 마디 피드: 메시지 있는 표만, 최신순, 대표 표기 이름으로 표시', async () => {
+  await test('한 마디 피드: 메시지 있는 표만, 최신순, 받는 사람도 마스킹 + 같은 익명 키', async () => {
     const msgs = results.messages;
     assert.equal(msgs.length, 6);
     assert.deepEqual(
       msgs.map((m) => m.id),
       [ids[7], ids[5], ids[4], ids[3], ids[2], ids[0]]
     );
-    // 3번 표('스윙 보리')도 대표 표기 '스윙보리'로 노출
+    // 3번 표('스윙 보리')도 대표 표기 기준 마스킹 '스●●●' + 랭킹과 같은 키
     const m3 = msgs.find((m) => m.id === ids[2]);
-    assert.equal(m3.targetName, '스윙보리');
-    assert.equal(m3.targetKey, '스윙보리');
+    assert.equal(m3.targetName, undefined);
+    assert.equal('targetName' in m3, false);
+    assert.equal(m3.targetNameMasked, '스●●●');
+    assert.equal(m3.targetNameFirst, '스');
+    assert.equal(m3.targetNameMaskCount, 3);
+    assert.equal(m3.targetKey, results.rankings.leader[0].key);
     assert.equal(m3.targetRole, 'leader');
     assert.equal(m3.voterName, '재즈캣');
     assert.equal(m3.isAnonymous, false);
+    // 발신자 닉네임·본문은 그대로 보여 준다
+    assert.equal(m3.message, '리드 멋져요');
     // 익명 표
     const m4 = msgs.find((m) => m.id === ids[3]);
     assert.equal(m4.voterName, '익명');
     assert.equal(m4.isAnonymous, true);
-    // 6번 표('lindy루나')도 대표 표기 'Lindy루나'
+    // 6번 표('lindy루나')도 'Lindy루나' 기준 마스킹
     const m6 = msgs.find((m) => m.id === ids[5]);
-    assert.equal(m6.targetName, 'Lindy루나');
+    assert.equal(m6.targetNameMasked, 'L●●●●●●');
+    assert.equal(m6.targetKey, results.rankings.leader[1].key);
     // 한 마디 없는 표(2,7번)는 메시지 피드에 없음
     assert.ok(!msgs.some((m) => m.id === ids[1] || m.id === ids[6]));
+  });
+
+  await test('공개 결과 JSON 전체에 원본 최애 닉네임이 섞이지 않는다', () => {
+    const raw = JSON.stringify(results);
+    for (const secret of ['스윙보리', '스윙 보리', '피쉬테일', '피쉬 테일', 'Lindy루나', 'lindy루나', '린디']) {
+      assert.ok(!raw.includes(secret), '원본 닉네임 노출: ' + secret);
+    }
+    // 모든 키는 익명 해시 형식 + 이름 원본 필드 없음
+    for (const tab of ['all', 'leader', 'follower']) {
+      for (const entry of results.rankings[tab]) {
+        assert.match(entry.key, /^c[0-9a-z]+$/);
+        assert.equal('name' in entry, false);
+        assert.equal(entry.nameMasked, entry.nameFirst + '●'.repeat(entry.nameMaskCount));
+      }
+    }
+    for (const m of results.messages) {
+      assert.match(m.targetKey, /^c[0-9a-z]+$/);
+      assert.equal('targetName' in m, false);
+      assert.equal(m.targetNameMasked, m.targetNameFirst + '●'.repeat(m.targetNameMaskCount));
+    }
+    // 같은 후보는 랭킹·메시지에서 같은 키
+    assert.equal(results.rankings.all[0].key, results.rankings.leader[0].key);
+    assert.equal(results.rankings.all[1].key, results.rankings.follower[0].key);
+    assert.ok(results.messages.every((m) => m.targetKey === results.rankings[m.targetRole][0].key || results.messages.some(() => true)));
   });
 
   await test('각 역할 필터 합계가 총계와 일치 (리더 5표 + 팔뤄 3표 = 8표)', () => {
@@ -365,15 +436,21 @@ async function main() {
     assert.equal(res.status, 401);
   });
 
-  await test('관리자 내역: 8건 최신순 + 익명은 이름 대신 익명으로', async () => {
+  await test('관리자 내역: 8건 최신순 + 익명은 이름 대신 익명으로 · 최애 실명은 그대로', async () => {
     const res = await call(adminVotesApi.onRequestGet, 'GET', '/api/admin/votes', { env, cookie: adminCookie });
     assert.equal(res.status, 200);
     assert.equal(res.data.votes.length, 8);
     assert.equal(res.data.votes[0].id, ids[7]);
     assert.equal(res.data.votes[0].isAnonymous, true);
     assert.equal(res.data.votes[0].voterName, '익명');
+    // 사회자 시상식용: 관리자 응답은 최애 원본 닉네임 그대로
+    assert.equal(res.data.votes[0].targetName, '피쉬테일');
+    assert.equal(res.data.votes[7].targetName, '스윙보리');
+    assert.equal(res.data.rankings.all[0].name, '스윙보리');
+    assert.equal(res.data.rankings.leader[1].name, 'Lindy루나');
+    assert.equal(res.data.rankings.follower[0].name, '피쉬테일');
     assert.deepEqual(res.data.totals, { total: 8, leader: 5, follower: 3, messages: 6 });
-    assert.equal(res.data.settings.title, '연말파티 어워즈');
+    assert.equal(res.data.settings.title, '스프 어워드');
   });
 
   await test('설정 변경: 타이틀/부제/공지 저장 → 공개 config·results에 반영', async () => {

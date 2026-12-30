@@ -202,7 +202,7 @@
     var settings = data.settings || {};
     var totals = data.totals || {};
 
-    els.adminEventLine.textContent = (settings.title || '연말파티 어워즈') + ' · ' + (settings.subtitle || '');
+    els.adminEventLine.textContent = (settings.title || '스프 어워드') + ' · ' + (settings.subtitle || '');
     els.kpiTotal.textContent = String(Number(totals.total) || 0);
     els.kpiLeader.textContent = String(Number(totals.leader) || 0);
     els.kpiFollower.textContent = String(Number(totals.follower) || 0);

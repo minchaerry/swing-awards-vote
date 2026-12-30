@@ -1,7 +1,7 @@
 // GET /api/results — 실시간 랭킹 + 한 마디 피드
 import { json, fail } from '../_lib/http.js';
 import { getSettings } from '../_lib/settings.js';
-import { aggregateVotes, VOTE_COLUMNS } from '../_lib/votes.js';
+import { aggregateVotes, toPublicResults, VOTE_COLUMNS } from '../_lib/votes.js';
 
 export async function onRequestGet({ env }) {
   if (!env.DB) {
@@ -14,12 +14,14 @@ export async function onRequestGet({ env }) {
       .all();
     const rows = (query && query.results) || [];
     const aggregated = aggregateVotes(rows);
+    // 공개 결과에는 닉네임 첫 글자만 남기고 나머지는 모자이크 처리 + 후보 키는 익명 해시로 내려보낸다.
+    const publicResults = toPublicResults(aggregated);
     return json({
       ok: true,
       settings: settings,
-      totals: aggregated.totals,
-      rankings: aggregated.rankings,
-      messages: aggregated.messages,
+      totals: publicResults.totals,
+      rankings: publicResults.rankings,
+      messages: publicResults.messages,
       serverTime: new Date().toISOString(),
     });
   } catch (err) {

@@ -37,6 +37,81 @@ export function charLength(value) {
   return Array.from(String(value === null || value === undefined ? '' : value)).length;
 }
 
+// ---------- 공개 결과(/results)용 마스킹 ----------
+// 첫 글자만 공개하고 나머지는 글자 수만큼 모자이크 처리한다. (원본 닉네임은 응답에 넣지 않음)
+export function maskName(name) {
+  const chars = Array.from(tidyName(name));
+  if (chars.length === 0) return { first: '', maskCount: 0 };
+  return { first: chars[0], maskCount: Math.max(0, chars.length - 1) };
+}
+
+export function maskedName(name) {
+  const masked = maskName(name);
+  return masked.first + '●'.repeat(masked.maskCount);
+}
+
+// 공개 결과용 익명 후보 키: 정규화 키(닉네임)를 그대로 내보내면 정체가 드러나므로
+// 응답 간에 안정적인 단방향 해시로 바꾼다. (같은 후보는 모든 탭·메시지에서 같은 키)
+export function publicKey(key) {
+  const str = 'swing-awards-vote::' + String(key === null || key === undefined ? '' : key);
+  let h1 = 0xdeadbeef ^ 0x9e3779b9;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const n = 4294967296 * (2097151 & h2) + (h1 >>> 0);
+  return 'c' + n.toString(36);
+}
+
+// aggregateVotes(원본 실명 포함) 결과를 공개 결과 페이지용으로 변환한다.
+// 관리자 API(/api/admin/votes)는 이 함수를 거치지 않고 원본 닉네임을 그대로 쓴다.
+export function toPublicResults(aggregated) {
+  const rankings = {};
+  ['all', 'leader', 'follower'].forEach(function (tab) {
+    rankings[tab] = ((aggregated && aggregated.rankings && aggregated.rankings[tab]) || []).map(function (entry) {
+      const masked = maskName(entry.name);
+      return {
+        rank: entry.rank,
+        key: publicKey(entry.key),
+        role: entry.role,
+        roleLabel: entry.roleLabel,
+        count: entry.count,
+        share: entry.share,
+        nameFirst: masked.first,
+        nameMaskCount: masked.maskCount,
+        nameMasked: masked.first + '●'.repeat(masked.maskCount),
+      };
+    });
+  });
+
+  const messages = ((aggregated && aggregated.messages) || []).map(function (message) {
+    const masked = maskName(message.targetName);
+    return {
+      id: message.id,
+      voterName: message.voterName,
+      isAnonymous: message.isAnonymous,
+      targetRole: message.targetRole,
+      roleLabel: message.roleLabel,
+      targetKey: publicKey(message.targetKey),
+      targetNameFirst: masked.first,
+      targetNameMaskCount: masked.maskCount,
+      targetNameMasked: masked.first + '●'.repeat(masked.maskCount),
+      message: message.message,
+      createdAt: message.createdAt,
+    };
+  });
+
+  return {
+    totals: aggregated ? aggregated.totals : { total: 0, leader: 0, follower: 0, messages: 0 },
+    rankings: rankings,
+    messages: messages,
+  };
+}
+
 function toBool(value, fallback) {
   if (value === true || value === 1 || value === '1' || value === 'true') return true;
   if (value === false || value === 0 || value === '0' || value === 'false') return false;

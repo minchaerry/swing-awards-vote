@@ -59,8 +59,8 @@
 
   function applyConfig(data) {
     settings = (data && data.settings) || {};
-    var title = settings.title || '연말파티 어워즈';
-    var subtitle = settings.subtitle || '올해의 최애 리더 · 팔뤄 투표';
+    var title = settings.title || '스프 어워드';
+    var subtitle = settings.subtitle || '최애 리더 · 팔뤄 투표';
     els.eventTitle.textContent = title;
     els.eventSubtitle.textContent = subtitle;
     document.title = title + ' · 최애 리더 · 팔뤄 투표';

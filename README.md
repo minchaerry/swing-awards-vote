@@ -31,14 +31,16 @@
 ### 2) 실시간 결과 `/results`
 - 상단 KPI 4개: **총 투표 수 · 최애 리더 표 · 최애 팔뤄 표 · 한 마디 수**
 - 탭 필터: `전체` / `👑 최애 리더` / `🌹 최애 팔뤄`
-- **TOP 랭킹**: 1·2·3위 시상 포디움(🥇🥈🥉) + 득표 막대(1위 기준 길이) + 득표 비율(%) + 전체 순위 리스트
+- **TOP 랭킹**: 1·2·3위 시상식대(포디움) — 왼쪽 **2위 은색 단상** · 가운데 **1위 금색 단상(왕관 + 골드 글로우)** · 오른쪽 **3위 동색 단상**. 데스크톱과 모바일 390px 모두 3열 나란히 계단 높이로 서고, 단상 위에 메달·모자이크 닉네임·리더/팔뤄 뱃지·득표수·비율·득표 막대가 올라갑니다. 아래에는 전체 순위 리스트.
   - 동률이면 전체 순위는 공동 순위(1, 1, 3…)로 표시하고, 포디움은 순서대로 1·2·3위 메달을 답니다.
-- **최애에게 온 한 마디 피드**: 받는 사람 + 리더/팔뤄 뱃지 + 한 마디 + `from. 보낸사람`(익명이면 `from. 익명`) + 시각
+- **닉네임 스포일러 방지 (서버 사이드 마스킹)**: `/api/results` 응답 자체에서 최애 닉네임을 **첫 글자만 공개 + 나머지 글자 수만큼 모자이크**로 내려보냅니다(`nameFirst`, `nameMaskCount`, `nameMasked` 예: `스●●●`). 한 마디 피드의 받는 사람(`targetNameMasked`)도 동일하며, 후보를 클릭해 필터링할 때 쓰는 `key`/`targetKey`는 닉네임을 드러내지 않는 안정적인 익명 해시(`c…`)입니다. 화면의 뒤 글자는 픽셀 모자이크 블록으로 렌더링하며 원본 글자는 DOM에 들어가지 않습니다. **`/admin`·`/api/admin/votes`는 시상식 발표용으로 원본 실명을 그대로** 보여 줍니다.
+- **최애에게 온 한 마디 피드**: 받는 사람(모자이크) + 리더/팔뤄 뱃지 + 한 마디 + `from. 보낸사람`(익명이면 `from. 익명`) + 시각
   - 포디움 카드나 순위 행을 **클릭하면 그 후보에게 온 한 마디만 필터링**됩니다. (다시 클릭하거나 `전체 보기 ✕`)
 - `새로고침` 버튼 + `10초 자동 갱신` 토글 스위치 (기본 ON, 설정은 브라우저에 저장)
 - `투표 페이지로` 버튼(`/`), `LIVE` 배지, 마지막 갱신 시각, 투표 마감 시 `투표 마감` 칩
 - **비밀키/비공개 모드 없음** — `/results`를 열면 누구나 바로 실시간 집계를 볼 수 있습니다.
 - 빔프로젝터(1280×800)에서 첫 화면에 KPI → 탭 → TOP 포디움이 한 번에 들어오도록 구성했습니다.
+- **디자인 테마**: 2026 SWING FRIENDS 연말파티 공식 포스터 세트 — 딥 웜 블랙(`#080604`~`#140F09`) + 샴페인/앤티크 골드(`#F2D78A`, `#E6BD63`, `#A88136`) + 앰버 보케. 상단에 포스터의 골드 글리터 밴드(`assets/party-glitter.jpg`), `SWING FRIENDS` 로고(`assets/swing-friends-logo.png`), 스크립트체 `Goodbye 2026, Hello 2027`(Great Vibes), `스프 어워드 · 최애 리더 · 팔뤄 투표`, 메타 배지 `2026. 12. 31. (목) · 21:40 발표 · SWING TIME BAR`. 기본 설정값도 이 카피에 맞춰 두었고(예전 시드 값 `연말파티 어워즈`·`올해의 최애 리더 · 팔뤄 투표`는 새 카피로 자동 이전), `/admin`에서 바꾼 타이틀·부제는 그대로 반영됩니다.
 
 ### 3) 진행자 모드 `/admin` (가벼운 관리 페이지)
 - `ADMIN_PASSWORD` 비밀번호로 보호 (HttpOnly + Secure + SameSite=Strict 서명 쿠키 12시간)
@@ -53,7 +55,7 @@ swing-awards-vote/
 ├─ index.html              투표 페이지 (/)
 ├─ results.html            실시간 결과 페이지 (/results)
 ├─ admin.html              진행자 페이지 (/admin)
-├─ style.css               공용 디자인 (재즈 라운지 · 미드나잇 골드)
+├─ style.css               공용 디자인 (딥 웜 블랙 · 샴페인 골드 시상식)
 ├─ common.js               공용 도우미 (API 요청 · 모드 감지 · 이스케이프 · 시간 포맷 · 토스트)
 ├─ demo.js                 로컬 미리보기 전용 저장소 (localhost/127.0.0.1/file: 에서 /api 없을 때만)
 ├─ app.js                  투표 페이지 로직
@@ -64,9 +66,12 @@ swing-awards-vote/
 │  ├─ fonts/
 │  │  ├─ PretendardVariable.woff2        한글 본문 (가변 폰트)
 │  │  ├─ PlayfairDisplay.woff2           영문 세리프 (가변, 400–900)
-│  │  └─ PlayfairDisplay-Italic.woff2    영문 세리프 이탤릭
+│  │  ├─ PlayfairDisplay-Italic.woff2    영문 세리프 이탤릭
+│  │  └─ GreatVibes-Regular.woff2        포스터 스크립트체 (Goodbye 2026, Hello 2027 · Google Fonts OFL)
+│  ├─ party-glitter.jpg    포스터 상단 골드 글리터·컨페티 밴드 (크롭)
+│  ├─ swing-friends-logo.png  SWING FRIENDS 로고 (투명 배경 크롭)
 │  ├─ favicon.svg
-│  └─ og-awards.png        공유 미리보기 이미지 (1200×630)
+│  └─ og-awards.png        공유 미리보기 이미지 (1200×630, 포스터 컨셉)
 ├─ functions/
 │  ├─ _lib/
 │  │  ├─ http.js           JSON 응답 · 요청 파싱 · 쿠키 도우미
@@ -155,7 +160,7 @@ Pages 프로젝트 → **Settings → Variables and Secrets → Add**:
 | --- | --- | --- | --- |
 | GET | `/api/config` | — | 설정(`title`, `subtitle`, `notice`, `open`) + `totalVotes` |
 | POST | `/api/votes` | — | 투표 1건 접수 (검증 후 D1 저장, 201) |
-| GET | `/api/results` | — | KPI `totals` + `rankings`(`all`/`leader`/`follower`) + `messages`(최신순) + 설정 |
+| GET | `/api/results` | — | KPI `totals` + `rankings`(`all`/`leader`/`follower`, **첫 글자 마스킹 + 익명 `key`**) + `messages`(최신순, 받는 사람 마스킹) + 설정 |
 | POST | `/api/admin/login` | — | 비밀번호 확인 후 12시간 HttpOnly 서명 쿠키(`av_admin`) 발급 |
 | POST | `/api/admin/logout` | 쿠키 | 로그아웃 (쿠키 삭제) |
 | GET | `/api/admin/votes` | 관리자 | 전체 투표 내역(최신순) + 통계 + 설정 |
@@ -213,18 +218,18 @@ node tests/serve.mjs 8787 test-pass-1234
 ## 테스트
 
 ```bash
-# 1) API 검증 (Node 22+ · 실제 Functions 핸들러를 node:sqlite D1 어댑터로 실행) — 35개
+# 1) API 검증 (Node 22+ · 실제 Functions 핸들러를 node:sqlite D1 어댑터로 실행) — 39개
 node tests/api.test.mjs
 
 # 2) 문법 체크
 for f in demo.js common.js app.js results.js admin.js functions/_lib/*.js functions/api/*.js functions/api/admin/*.js "functions/api/admin/votes/[id].js" "functions/api/admin/votes/index.js"; do node --check "$f"; done
 
-# 3) E2E + 미리보기 스크린샷 (Python playwright + Chromium) — 115개
+# 3) E2E + 미리보기 스크린샷 (Python playwright + Chromium) — 135개
 python3 tests/e2e.py
 ```
 
-- `tests/api.test.mjs`: 익명/닉네임 배타성, 입력 검증, `target_key` 정규화 집계, 대표 표기 선택, 동률 순위, 한 마디 최신순, 관리자 인증·설정·열기/닫기·삭제, DB/비밀번호 누락 처리
-- `tests/e2e.py`: 모바일 390×844 투표 플로우 전체(체크박스 배타성·검증·중복 클릭 방지·완료 화면), 결과 페이지(탭·포디움·랭킹·후보 필터·10초 자동 갱신·새로고침), 데스크톱 1280×800 시상식 배치, 관리자(로그인·열기/닫기·설정·CSV·삭제·로그아웃), 데모 모드, OG 이미지 생성
+- `tests/api.test.mjs`: 익명/닉네임 배타성, 입력 검증, `target_key` 정규화 집계, 대표 표기 선택, 동률 순위, 한 마디 최신순, **닉네임 마스킹·익명 키·공개 응답 실명 비노출·관리자 실명 유지**, 관리자 인증·설정·열기/닫기·삭제, DB/비밀번호 누락 처리
+- `tests/e2e.py`: 모바일 390×844 투표 플로우 전체(체크박스 배타성·검증·중복 클릭 방지·완료 화면), 결과 페이지(탭·계단형 시상식대·모바일 3열 배치·모자이크·실명 미노출·후보 필터·10초 자동 갱신·새로고침), 데스크톱 1280×800 시상식 배치, 관리자(로그인·열기/닫기·설정·실명 노출·CSV·삭제·로그아웃), 데모 모드, OG 이미지 생성
 - 스크린샷은 `previews/`에 저장됩니다. (`previews/`는 저장소에 올리지 않습니다.)
 
 ## 동작 메모 · 주의사항
@@ -235,4 +240,5 @@ python3 tests/e2e.py
 - **한 마디 XSS 방지**: 모든 화면은 `Awards.escapeHtml`로 이스케이프한 뒤 `textContent`/HTML 템플릿에 넣습니다.
 - **자동 갱신**: `/results`에서 기본 10초 간격, 토글 상태는 `localStorage`(`swing_awards_auto_v1`). 탭을 다시 보면 즉시 한 번 갱신합니다.
 - **포디움 vs 순위표**: 동률일 때 순위표는 공동 순위(1, 1, 3…), 포디움은 자리 순서대로 1·2·3위 메달을 답니다.
+- **닉네임 마스킹 범위**: 공개 결과(`/api/results`·`/results`)에만 적용됩니다. 보낸 사람(`from.`)과 한 마디 본문, `/api/votes` 응답(본인이 방금 보낸 완료 화면), `/admin`·`/api/admin/votes`(CSV 포함)는 원본 그대로입니다. 1글자 닉네임은 첫 글자만 보입니다.
 - **OG 이미지**: `assets/og-awards.png`(1200×630)는 `tests/e2e.py`의 `[C]` 단계에서 다시 만들 수 있습니다.

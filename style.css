@@ -4,6 +4,14 @@
 
 /* ---------- Fonts (self-hosted) ---------- */
 @font-face {
+  font-family: 'Great Vibes';
+  src: url('assets/fonts/GreatVibes-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
   font-family: 'Pretendard Variable';
   src: url('assets/fonts/PretendardVariable.woff2') format('woff2-variations'),
        url('assets/fonts/PretendardVariable.woff2') format('woff2');
@@ -30,22 +38,26 @@
 
 /* ---------- Tokens ---------- */
 :root {
-  --bg-0: #0f1220;
-  --bg-1: #191b2e;
-  --ink: #f6f1e7;
-  --ink-soft: #c9c3d6;
-  --ink-muted: #938ea6;
-  --gold: #f5cc74;
-  --gold-strong: #ffe2a8;
-  --gold-deep: #c9963c;
+  /* 2026 SWING FRIENDS 공식 포스터 팔레트 — 딥 웜 블랙 + 샴페인/앤티크 골드 */
+  --bg-0: #080604;
+  --bg-1: #140f09;
+  --ink: #f8efdc;
+  --ink-soft: #d8c8a8;
+  --ink-muted: #a08d6e;
+  --gold: #f2d78a;
+  --gold-strong: #fbe8b8;
+  --gold-mid: #e6bd63;
+  --gold-deep: #a88136;
+  --amber: #c9803a;
   --rose: #d85b7b;
   --rose-soft: #f08ca4;
-  --card: rgba(255, 255, 255, 0.06);
-  --card-strong: rgba(255, 255, 255, 0.09);
-  --line: rgba(245, 204, 116, 0.22);
-  --line-soft: rgba(255, 255, 255, 0.09);
+  --card: rgba(242, 215, 138, 0.055);
+  --card-strong: rgba(242, 215, 138, 0.1);
+  --line: rgba(230, 189, 99, 0.24);
+  --line-soft: rgba(255, 230, 170, 0.1);
   --danger: #ff8b9e;
   --serif: 'Playfair Display', 'Pretendard Variable', serif;
+  --script: 'Great Vibes', 'Playfair Display', 'Pretendard Variable', cursive;
   --sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo',
     'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif;
   --radius: 22px;
@@ -65,7 +77,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   scroll-behavior: smooth;
-  background-color: #0f1220;
+  background-color: #080604;
 }
 
 body {
@@ -76,8 +88,8 @@ body {
   font-size: 16px;
   line-height: 1.55;
   letter-spacing: -0.01em;
-  background-color: #0f1220;
-  background-image: linear-gradient(180deg, #0f1220 0%, #121526 46%, #191b2e 100%);
+  background-color: #080604;
+  background-image: linear-gradient(180deg, #080604 0%, #0c0905 46%, #140f09 100%);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
@@ -113,7 +125,7 @@ svg {
 }
 
 ::selection {
-  background: rgba(245, 204, 116, 0.35);
+  background: rgba(242, 215, 138, 0.35);
   color: #fff8ea;
 }
 
@@ -136,9 +148,24 @@ svg {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(60vmax 44vmax at 86% -12%, rgba(216, 91, 123, 0.2), transparent 64%),
-    radial-gradient(52vmax 40vmax at 4% 12%, rgba(245, 204, 116, 0.15), transparent 64%),
-    radial-gradient(70vmax 48vmax at 50% 116%, rgba(104, 76, 196, 0.14), transparent 64%);
+    radial-gradient(46vmax 34vmax at 90% 14%, rgba(201, 128, 58, 0.22), transparent 66%),
+    radial-gradient(42vmax 32vmax at 4% 26%, rgba(230, 189, 99, 0.14), transparent 66%),
+    radial-gradient(30vmax 24vmax at 22% 78%, rgba(201, 128, 58, 0.12), transparent 68%),
+    radial-gradient(64vmax 44vmax at 52% 114%, rgba(168, 129, 54, 0.24), transparent 66%);
+}
+
+/* 공식 포스터 상단의 골드 글리터·컨페티 밴드 */
+.bg-deco::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 230px;
+  background: url('assets/party-glitter.jpg') center top / cover no-repeat;
+  opacity: 0.42;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.72) 42%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.72) 42%, transparent 100%);
 }
 
 .bg-deco::after {
@@ -146,11 +173,12 @@ svg {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(rgba(245, 204, 116, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(245, 204, 116, 0.04) 1px, transparent 1px);
-  background-size: 120px 120px;
-  -webkit-mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000 10%, transparent 78%);
-  mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000 10%, transparent 78%);
+    radial-gradient(circle, rgba(242, 215, 138, 0.14) 0.8px, transparent 1.4px),
+    radial-gradient(circle, rgba(230, 189, 99, 0.1) 0.6px, transparent 1.2px);
+  background-size: 46px 46px, 74px 74px;
+  background-position: 0 0, 23px 31px;
+  -webkit-mask-image: radial-gradient(ellipse 85% 60% at 50% 0%, #000 8%, transparent 76%);
+  mask-image: radial-gradient(ellipse 85% 60% at 50% 0%, #000 8%, transparent 76%);
 }
 
 /* ---------- Preview badge ---------- */
@@ -162,7 +190,7 @@ svg {
   padding: 7px 13px;
   border-radius: 999px;
   background: linear-gradient(135deg, #ffe3aa, #f5cc74);
-  color: #1c1424;
+  color: #1a1208;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: -0.01em;
@@ -191,7 +219,7 @@ svg {
   border: none;
   border-radius: 16px;
   background: linear-gradient(135deg, #ffe7b5 0%, #f5cc74 48%, #e2ae52 100%);
-  color: #201626;
+  color: #1a1208;
   font-family: inherit;
   font-size: 17px;
   font-weight: 800;
@@ -200,7 +228,7 @@ svg {
   cursor: pointer;
   text-decoration: none;
   box-shadow:
-    0 14px 32px rgba(245, 204, 116, 0.26),
+    0 14px 32px rgba(242, 215, 138, 0.26),
     inset 0 1px 0 rgba(255, 255, 255, 0.5);
   transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
 }
@@ -208,7 +236,7 @@ svg {
 .btn-primary:hover {
   transform: translateY(-1px);
   box-shadow:
-    0 18px 40px rgba(245, 204, 116, 0.34),
+    0 18px 40px rgba(242, 215, 138, 0.34),
     inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
@@ -233,8 +261,8 @@ svg {
   justify-content: center;
   padding: 9px 15px;
   border-radius: 999px;
-  border: 1px solid rgba(245, 204, 116, 0.42);
-  background: rgba(245, 204, 116, 0.07);
+  border: 1px solid rgba(242, 215, 138, 0.42);
+  background: rgba(242, 215, 138, 0.07);
   color: var(--gold-strong);
   font-size: 13.5px;
   font-weight: 700;
@@ -244,8 +272,8 @@ svg {
 }
 
 .btn-outline:hover {
-  background: rgba(245, 204, 116, 0.15);
-  border-color: rgba(245, 204, 116, 0.7);
+  background: rgba(242, 215, 138, 0.15);
+  border-color: rgba(242, 215, 138, 0.7);
 }
 
 .btn-ghost {
@@ -278,8 +306,8 @@ svg {
   gap: 6px;
   padding: 10px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(245, 204, 116, 0.42);
-  background: rgba(245, 204, 116, 0.13);
+  border: 1px solid rgba(242, 215, 138, 0.42);
+  background: rgba(242, 215, 138, 0.13);
   color: var(--gold-strong);
   font-family: inherit;
   font-size: 14px;
@@ -290,8 +318,8 @@ svg {
 }
 
 .btn-soft:hover {
-  background: rgba(245, 204, 116, 0.22);
-  border-color: rgba(245, 204, 116, 0.65);
+  background: rgba(242, 215, 138, 0.22);
+  border-color: rgba(242, 215, 138, 0.65);
 }
 
 .btn-soft:disabled {
@@ -367,8 +395,8 @@ svg {
 
 .badge-leader {
   color: #ffe6b8;
-  background: linear-gradient(135deg, rgba(245, 204, 116, 0.26), rgba(201, 150, 60, 0.18));
-  border: 1px solid rgba(245, 204, 116, 0.55);
+  background: linear-gradient(135deg, rgba(242, 215, 138, 0.26), rgba(201, 150, 60, 0.18));
+  border: 1px solid rgba(242, 215, 138, 0.55);
 }
 
 .badge-follower {
@@ -399,7 +427,7 @@ svg {
   font-size: 14px;
   font-weight: 700;
   text-decoration: none;
-  border-bottom: 1px solid rgba(245, 204, 116, 0.35);
+  border-bottom: 1px solid rgba(242, 215, 138, 0.35);
   padding-bottom: 2px;
   transition: border-color 0.16s ease, color 0.16s ease;
 }
@@ -412,7 +440,7 @@ svg {
 .footnote {
   font-size: 11px;
   letter-spacing: 0.1em;
-  color: rgba(147, 142, 166, 0.72);
+  color: rgba(160, 141, 110, 0.72);
   text-transform: uppercase;
 }
 
@@ -425,7 +453,11 @@ svg {
 
 .hero {
   text-align: center;
-  padding: 18px 0 8px;
+  padding: 10px 0 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
 }
 
 .hero-overline {
@@ -446,11 +478,11 @@ svg {
   content: '';
   width: 26px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(245, 204, 116, 0.7));
+  background: linear-gradient(90deg, transparent, rgba(242, 215, 138, 0.7));
 }
 
 .hero .hero-overline::after {
-  background: linear-gradient(90deg, rgba(245, 204, 116, 0.7), transparent);
+  background: linear-gradient(90deg, rgba(242, 215, 138, 0.7), transparent);
 }
 
 .hero-overline.left {
@@ -460,11 +492,11 @@ svg {
 }
 
 .hero-title {
-  margin: 10px 0 6px;
-  font-size: clamp(40px, 10vw, 66px);
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  line-height: 1.06;
+  margin: 0;
+  font-size: clamp(30px, 7vw, 46px);
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
   background: linear-gradient(180deg, #fff6e3 0%, #f7d794 52%, #d5a24a 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -473,10 +505,87 @@ svg {
 }
 
 .hero-subtitle {
-  font-size: clamp(15px, 4vw, 19px);
-  font-weight: 500;
+  font-size: clamp(15px, 4vw, 21px);
+  font-weight: 600;
   color: var(--ink-soft);
   letter-spacing: -0.01em;
+}
+
+/* ---------- 공식 포스터 브랜딩 (SWING FRIENDS · Goodbye 2026, Hello 2027) ---------- */
+.poster-logo {
+  display: block;
+  height: 44px;
+  width: auto;
+  filter: drop-shadow(0 4px 18px rgba(230, 189, 99, 0.3));
+}
+
+.poster-hero .poster-logo {
+  height: 64px;
+}
+
+.poster-script {
+  margin: 0;
+  font-family: var(--script);
+  font-weight: 400;
+  font-size: clamp(40px, 5.4vw, 58px);
+  line-height: 1;
+  letter-spacing: 0.01em;
+  padding: 0 0.06em 0.08em;
+  background: linear-gradient(180deg, #fff7e2 0%, #f2d78a 42%, #c9963c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 16px rgba(230, 189, 99, 0.22));
+}
+
+.poster-script span {
+  display: inline;
+}
+
+.poster-hero .poster-script {
+  font-size: clamp(46px, 12vw, 74px);
+}
+
+.poster-hero .poster-script span {
+  display: block;
+}
+
+.poster-eventline {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 2px;
+}
+
+.poster-event-dot {
+  color: var(--gold);
+  font-size: 0.9em;
+  opacity: 0.85;
+}
+
+.poster-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  max-width: 100%;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(230, 189, 99, 0.34);
+  background: rgba(230, 189, 99, 0.08);
+  color: var(--gold);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.pm-dot {
+  opacity: 0.6;
 }
 
 .hero-stats {
@@ -506,8 +615,8 @@ svg {
   margin-top: 18px;
   padding: 12px 16px;
   border-radius: 14px;
-  border: 1px solid rgba(245, 204, 116, 0.32);
-  background: rgba(245, 204, 116, 0.1);
+  border: 1px solid rgba(242, 215, 138, 0.32);
+  background: rgba(242, 215, 138, 0.1);
   color: #ffe9bf;
   font-size: 14px;
   font-weight: 600;
@@ -560,7 +669,7 @@ svg {
 
 .question + .question {
   margin-top: 20px;
-  border-top: 1px solid rgba(245, 204, 116, 0.14);
+  border-top: 1px solid rgba(242, 215, 138, 0.14);
 }
 
 .q-title {
@@ -612,7 +721,7 @@ svg {
   padding: 13px 15px;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(7, 9, 22, 0.62);
+  background: rgba(12, 9, 5, 0.62);
   color: var(--ink);
   font-family: inherit;
   font-size: 16px;
@@ -626,15 +735,15 @@ svg {
 
 .text-input::placeholder,
 .text-area::placeholder {
-  color: rgba(201, 195, 214, 0.44);
+  color: rgba(216, 200, 168, 0.44);
 }
 
 .text-input:focus,
 .text-area:focus {
   outline: none;
-  border-color: rgba(245, 204, 116, 0.85);
-  background: rgba(7, 9, 22, 0.78);
-  box-shadow: 0 0 0 3px rgba(245, 204, 116, 0.18);
+  border-color: rgba(242, 215, 138, 0.85);
+  background: rgba(12, 9, 5, 0.8);
+  box-shadow: 0 0 0 3px rgba(242, 215, 138, 0.18);
 }
 
 .text-input:disabled {
@@ -706,7 +815,7 @@ svg {
   width: 22px;
   height: 22px;
   border-radius: 7px;
-  border: 1.5px solid rgba(245, 204, 116, 0.55);
+  border: 1.5px solid rgba(242, 215, 138, 0.55);
   background: rgba(0, 0, 0, 0.25);
   transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
@@ -718,8 +827,8 @@ svg {
   top: 4px;
   width: 8px;
   height: 4px;
-  border-left: 2.5px solid #1a1423;
-  border-bottom: 2.5px solid #1a1423;
+  border-left: 2.5px solid #140f09;
+  border-bottom: 2.5px solid #140f09;
   transform: rotate(-45deg) scale(0);
   transition: transform 0.16s ease;
 }
@@ -727,7 +836,7 @@ svg {
 .choice-input:checked + .choice-box {
   background: linear-gradient(135deg, #ffe2a8, #f5cc74);
   border-color: var(--gold);
-  box-shadow: 0 0 0 3px rgba(245, 204, 116, 0.18);
+  box-shadow: 0 0 0 3px rgba(242, 215, 138, 0.18);
 }
 
 .choice-input:checked + .choice-box::after {
@@ -740,8 +849,8 @@ svg {
 }
 
 .choice-card:has(.choice-input:checked) {
-  border-color: rgba(245, 204, 116, 0.55);
-  background: rgba(245, 204, 116, 0.08);
+  border-color: rgba(242, 215, 138, 0.55);
+  background: rgba(242, 215, 138, 0.08);
 }
 
 .choice-anon .choice-box {
@@ -853,14 +962,14 @@ svg {
 
 .role-leader:has(.role-input:checked),
 .role-leader.is-selected {
-  border-color: rgba(245, 204, 116, 0.78);
-  background: linear-gradient(160deg, rgba(245, 204, 116, 0.2), rgba(245, 204, 116, 0.05));
-  box-shadow: 0 0 0 3px rgba(245, 204, 116, 0.13);
+  border-color: rgba(242, 215, 138, 0.78);
+  background: linear-gradient(160deg, rgba(242, 215, 138, 0.2), rgba(242, 215, 138, 0.05));
+  box-shadow: 0 0 0 3px rgba(242, 215, 138, 0.13);
 }
 
 .role-leader:has(.role-input:checked) .role-icon,
 .role-leader.is-selected .role-icon {
-  background: rgba(245, 204, 116, 0.22);
+  background: rgba(242, 215, 138, 0.22);
   transform: scale(1.04);
 }
 
@@ -904,7 +1013,7 @@ svg {
   position: absolute;
   inset: -40% -20% auto;
   height: 70%;
-  background: radial-gradient(closest-side, rgba(245, 204, 116, 0.18), transparent);
+  background: radial-gradient(closest-side, rgba(242, 215, 138, 0.18), transparent);
   pointer-events: none;
 }
 
@@ -912,7 +1021,7 @@ svg {
   position: relative;
   font-size: 54px;
   line-height: 1;
-  filter: drop-shadow(0 10px 22px rgba(245, 204, 116, 0.25));
+  filter: drop-shadow(0 10px 22px rgba(242, 215, 138, 0.25));
 }
 
 .done-kicker {
@@ -949,7 +1058,7 @@ svg {
   margin: 22px 0 22px;
   padding: 4px 16px;
   text-align: left;
-  border: 1px dashed rgba(245, 204, 116, 0.28);
+  border: 1px dashed rgba(242, 215, 138, 0.28);
   border-radius: 16px;
   background: rgba(0, 0, 0, 0.22);
 }
@@ -1028,19 +1137,28 @@ svg {
 }
 
 .results-header {
+  position: relative;
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 20px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.brand-block.poster-brand-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
 }
 
 .results-title {
-  margin: 4px 0;
-  font-size: clamp(34px, 5vw, 58px);
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  line-height: 1.05;
+  margin: 0;
+  font-size: clamp(25px, 3vw, 36px);
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
   background: linear-gradient(180deg, #fff6e3 0%, #f7d794 52%, #d5a24a 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1049,16 +1167,19 @@ svg {
 }
 
 .results-subtitle {
-  font-size: clamp(14px, 2vw, 18px);
-  font-weight: 500;
+  font-size: clamp(14px, 1.6vw, 18px);
+  font-weight: 600;
   color: var(--ink-soft);
+  letter-spacing: -0.01em;
 }
 
 .header-controls {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
 }
 
 .live-row {
@@ -1074,8 +1195,8 @@ svg {
   gap: 6px;
   padding: 4px 11px;
   border-radius: 999px;
-  border: 1px solid rgba(245, 204, 116, 0.42);
-  background: rgba(245, 204, 116, 0.12);
+  border: 1px solid rgba(242, 215, 138, 0.42);
+  background: rgba(242, 215, 138, 0.12);
   color: var(--gold-strong);
   font-size: 11px;
   font-weight: 800;
@@ -1092,13 +1213,13 @@ svg {
 
 @keyframes pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(245, 204, 116, 0.55);
+    box-shadow: 0 0 0 0 rgba(242, 215, 138, 0.55);
   }
   70% {
-    box-shadow: 0 0 0 8px rgba(245, 204, 116, 0);
+    box-shadow: 0 0 0 8px rgba(242, 215, 138, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(245, 204, 116, 0);
+    box-shadow: 0 0 0 0 rgba(242, 215, 138, 0);
   }
 }
 
@@ -1169,12 +1290,12 @@ svg {
 
 .switch input:checked + .switch-ui {
   background: linear-gradient(135deg, #f5cc74, #d9a54b);
-  border-color: rgba(245, 204, 116, 0.75);
+  border-color: rgba(242, 215, 138, 0.75);
 }
 
 .switch input:checked + .switch-ui::after {
   transform: translateX(16px);
-  background: #1a1423;
+  background: #140f09;
 }
 
 .switch input:focus-visible + .switch-ui {
@@ -1194,7 +1315,7 @@ svg {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 12px;
-  margin-top: 22px;
+  margin-top: 12px;
 }
 
 .kpi-card {
@@ -1218,7 +1339,7 @@ svg {
   left: 0;
   right: 0;
   height: 2px;
-  background: linear-gradient(90deg, transparent, rgba(245, 204, 116, 0.6), transparent);
+  background: linear-gradient(90deg, transparent, rgba(242, 215, 138, 0.6), transparent);
 }
 
 .kpi-label {
@@ -1230,7 +1351,7 @@ svg {
 
 .kpi-value {
   font-family: var(--serif);
-  font-size: clamp(30px, 4vw, 44px);
+  font-size: clamp(26px, 3.2vw, 36px);
   font-weight: 700;
   line-height: 1.12;
   color: #fff3d6;
@@ -1260,12 +1381,12 @@ svg {
   position: sticky;
   top: 0;
   z-index: 30;
-  margin: 18px -20px 0;
-  padding: 10px 20px;
-  background: rgba(15, 18, 32, 0.84);
+  margin: 8px -20px 0;
+  padding: 7px 20px;
+  background: rgba(8, 6, 4, 0.86);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(245, 204, 116, 0.14);
+  border-bottom: 1px solid rgba(242, 215, 138, 0.14);
 }
 
 .tabs {
@@ -1291,19 +1412,19 @@ svg {
 }
 
 .tab:hover {
-  border-color: rgba(245, 204, 116, 0.4);
+  border-color: rgba(242, 215, 138, 0.4);
   color: var(--ink);
 }
 
 .tab.is-active {
-  color: #1e1626;
+  color: #1a1208;
   background: linear-gradient(135deg, #ffe3aa, #f5cc74 55%, #e2ae52);
   border-color: transparent;
-  box-shadow: 0 6px 18px rgba(245, 204, 116, 0.26);
+  box-shadow: 0 6px 18px rgba(242, 215, 138, 0.26);
 }
 
 .tab[data-tab='follower'].is-active {
-  color: #2a1220;
+  color: #2a1218;
   background: linear-gradient(135deg, #f6a8bc, #d85b7b);
   box-shadow: 0 6px 18px rgba(216, 91, 123, 0.32);
 }
@@ -1319,14 +1440,14 @@ svg {
 
 /* Results sections */
 .results-section {
-  margin-top: 26px;
+  margin-top: 16px;
 }
 
 .section-head {
   display: flex;
   align-items: baseline;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 6px;
   flex-wrap: wrap;
 }
 
@@ -1357,8 +1478,8 @@ svg {
   min-width: 28px;
   padding: 2px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(245, 204, 116, 0.36);
-  background: rgba(245, 204, 116, 0.14);
+  border: 1px solid rgba(242, 215, 138, 0.36);
+  background: rgba(242, 215, 138, 0.14);
   color: #ffe9bf;
   font-size: 12.5px;
   font-weight: 700;
@@ -1366,33 +1487,39 @@ svg {
   vertical-align: middle;
 }
 
-/* Podium */
+/* Podium — 시상식 계단 단상 (왼쪽 2위 · 가운데 1위 · 오른쪽 3위) */
 .podium {
+  position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 16px;
-  padding: 12px 0 6px;
+  gap: 18px;
+  padding: 14px 0 4px;
 }
 
 .podium-card {
+  --pedestal-h: 62px;
+  --metal-hi: #ffe2a8;
+  --metal-mid: #e2b25a;
+  --metal-lo: #9a6d24;
+  --mosaic-a: #fff0cc;
+  --mosaic-b: #e2b25a;
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  max-width: 350px;
+  max-width: 320px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 18px 16px 16px;
+  align-items: stretch;
+  padding: 0;
+  border: none;
   border-radius: 22px;
-  border: 1px solid var(--line);
-  background: linear-gradient(170deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.035));
+  background: none;
   color: var(--ink);
   font-family: inherit;
   text-align: center;
   cursor: pointer;
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  transition: transform 0.18s ease;
 }
 
 .podium-card:hover {
@@ -1401,53 +1528,114 @@ svg {
 
 .podium-card.podium-1 {
   order: 2;
-  padding-top: 24px;
-  padding-bottom: 22px;
-  border-color: rgba(245, 204, 116, 0.58);
-  background: linear-gradient(170deg, rgba(245, 204, 116, 0.18), rgba(255, 255, 255, 0.04) 58%);
-  box-shadow:
-    0 24px 54px rgba(0, 0, 0, 0.44),
-    0 0 46px rgba(245, 204, 116, 0.13);
+  z-index: 2;
+  --pedestal-h: 88px;
+  --metal-hi: #fff0cc;
+  --metal-mid: #e8b75f;
+  --metal-lo: #9a6d24;
+  --mosaic-a: #fff3d6;
+  --mosaic-b: #e2b25a;
 }
 
 .podium-card.podium-2 {
   order: 1;
-  border-color: rgba(201, 208, 224, 0.42);
-  background: linear-gradient(170deg, rgba(201, 208, 224, 0.13), rgba(255, 255, 255, 0.03) 58%);
+  --pedestal-h: 62px;
+  --metal-hi: #f3f5fb;
+  --metal-mid: #b9c1d4;
+  --metal-lo: #6f788d;
+  --mosaic-a: #f1f4fb;
+  --mosaic-b: #9aa4bc;
 }
 
 .podium-card.podium-3 {
   order: 3;
-  border-color: rgba(216, 154, 106, 0.44);
-  background: linear-gradient(170deg, rgba(216, 154, 106, 0.14), rgba(255, 255, 255, 0.03) 58%);
+  --pedestal-h: 42px;
+  --metal-hi: #f6d2b4;
+  --metal-mid: #c98a5c;
+  --metal-lo: #7c4a2c;
+  --mosaic-a: #f9dcc6;
+  --mosaic-b: #b57a52;
 }
 
-.podium-card.is-selected {
+/* 1위 뒤 은은한 골드 스포트라이트 */
+.podium-1::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -14%;
+  width: 150%;
+  height: 100%;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at 50% 42%, rgba(242, 215, 138, 0.3), rgba(242, 215, 138, 0.08) 46%, transparent 72%);
+  filter: blur(4px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.podium-card:focus-visible {
+  outline: 2px solid var(--gold-strong);
+  outline-offset: 4px;
+}
+
+/* 단상 위 후보 정보 패널 */
+.podium-info {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 11px 12px 11px;
+  border-radius: 20px 20px 10px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: none;
+  background: linear-gradient(170deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.035));
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.podium-card.podium-1 .podium-info {
+  padding-top: 13px;
+  padding-bottom: 12px;
+  border-color: rgba(242, 215, 138, 0.58);
+  background: linear-gradient(170deg, rgba(242, 215, 138, 0.2), rgba(255, 255, 255, 0.04) 60%);
+  box-shadow:
+    0 20px 46px rgba(0, 0, 0, 0.44),
+    0 0 44px rgba(242, 215, 138, 0.16);
+}
+
+.podium-card.podium-2 .podium-info {
+  border-color: rgba(201, 208, 224, 0.42);
+  background: linear-gradient(170deg, rgba(201, 208, 224, 0.14), rgba(255, 255, 255, 0.03) 60%);
+}
+
+.podium-card.podium-3 .podium-info {
+  border-color: rgba(216, 154, 106, 0.44);
+  background: linear-gradient(170deg, rgba(216, 154, 106, 0.15), rgba(255, 255, 255, 0.03) 60%);
+}
+
+.podium-card.is-selected .podium-info {
   border-color: var(--gold);
   box-shadow:
     0 0 0 2px var(--gold),
     0 18px 44px rgba(0, 0, 0, 0.42);
 }
 
-.podium-card:focus-visible {
-  outline: 2px solid var(--gold-strong);
-  outline-offset: 3px;
-}
-
 .podium-crown {
   font-size: 18px;
   line-height: 1;
-  margin-bottom: -2px;
+  margin-top: -2px;
+  margin-bottom: -3px;
+  filter: drop-shadow(0 0 10px rgba(242, 215, 138, 0.75));
 }
 
 .podium-medal {
-  font-size: 34px;
+  font-size: 26px;
   line-height: 1;
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
 }
 
 .podium-1 .podium-medal {
-  font-size: 44px;
+  font-size: 34px;
 }
 
 .podium-rank {
@@ -1457,25 +1645,34 @@ svg {
   color: var(--ink-muted);
 }
 
+.podium-1 .podium-rank {
+  color: var(--gold-strong);
+}
+
 .podium-name {
-  margin-top: 2px;
-  font-size: clamp(19px, 2.2vw, 26px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  margin-top: 1px;
+  font-size: clamp(18px, 2vw, 24px);
   font-weight: 850;
   letter-spacing: -0.025em;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
+  line-height: 1.15;
+  white-space: nowrap;
 }
 
 .podium-1 .podium-name {
-  font-size: clamp(22px, 2.6vw, 32px);
+  font-size: clamp(20px, 2.4vw, 28px);
 }
 
 .podium-count {
-  margin-top: 2px;
+  margin-top: 0;
   font-family: var(--serif);
-  font-size: 21px;
+  font-size: 18px;
   color: #fff3d6;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .podium-count strong {
@@ -1485,15 +1682,15 @@ svg {
 
 .podium-bar {
   width: 100%;
-  height: 8px;
-  margin-top: 8px;
+  height: 6px;
+  margin-top: 4px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
   overflow: hidden;
 }
 
 .podium-1 .podium-bar {
-  height: 10px;
+  height: 8px;
 }
 
 .podium-bar-fill {
@@ -1513,10 +1710,117 @@ svg {
 }
 
 .podium-share {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
+}
+
+/* 금·은·동 단상 블록 */
+.podium-pedestal {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--pedestal-h);
+  border-radius: 4px 4px 14px 14px;
+  border-top: 3px solid rgba(255, 255, 255, 0.5);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0, rgba(255, 255, 255, 0) 14px),
+    linear-gradient(160deg, var(--metal-hi) 0%, var(--metal-mid) 48%, var(--metal-lo) 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -12px 20px rgba(0, 0, 0, 0.24),
+    0 16px 28px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+}
+
+.podium-pedestal::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 20%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.24), transparent);
+  pointer-events: none;
+}
+
+.podium-pedestal::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 16%;
+  background: linear-gradient(270deg, rgba(0, 0, 0, 0.2), transparent);
+  pointer-events: none;
+}
+
+.podium-pedestal-no {
+  position: relative;
+  z-index: 1;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 800;
+  font-size: 28px;
+  line-height: 1;
+  color: rgba(28, 19, 8, 0.52);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.podium-1 .podium-pedestal-no {
+  font-size: 38px;
+}
+
+.podium-3 .podium-pedestal-no {
+  font-size: 22px;
+}
+
+/* 닉네임 모자이크: 첫 글자만 선명하게, 나머지는 픽셀 블록으로 */
+.masked-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  vertical-align: middle;
+}
+
+.name-first {
+  display: inline-block;
+  line-height: 1.1;
+  font-weight: inherit;
+}
+
+.name-mosaic {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+  vertical-align: middle;
+  transform: translateY(0.03em);
+}
+
+.name-mosaic i {
+  display: block;
+  width: 0.5em;
+  height: 0.72em;
+  border-radius: 3px;
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.44) 25%,
+      rgba(255, 255, 255, 0) 25%,
+      rgba(255, 255, 255, 0) 50%,
+      rgba(255, 255, 255, 0.32) 50%,
+      rgba(255, 255, 255, 0.32) 75%,
+      rgba(255, 255, 255, 0) 75%
+    ),
+    linear-gradient(135deg, var(--mosaic-a, #fff0cc), var(--mosaic-b, #e2b25a));
+  background-size: 6px 6px, 100% 100%;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.24),
+    0 2px 5px rgba(0, 0, 0, 0.28);
 }
 
 /* Rank list */
@@ -1547,12 +1851,12 @@ svg {
 
 .rank-row-btn:hover {
   background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(245, 204, 116, 0.32);
+  border-color: rgba(242, 215, 138, 0.32);
 }
 
 .rank-row-btn.is-selected {
-  border-color: rgba(245, 204, 116, 0.68);
-  background: rgba(245, 204, 116, 0.1);
+  border-color: rgba(242, 215, 138, 0.68);
+  background: rgba(242, 215, 138, 0.1);
 }
 
 .rank-row-btn:focus-visible {
@@ -1633,7 +1937,7 @@ svg {
 .empty-state {
   padding: 30px 18px;
   border-radius: 18px;
-  border: 1px dashed rgba(245, 204, 116, 0.28);
+  border: 1px dashed rgba(242, 215, 138, 0.28);
   background: rgba(255, 255, 255, 0.025);
   text-align: center;
   color: var(--ink-soft);
@@ -1670,8 +1974,8 @@ svg {
   margin-bottom: 12px;
   padding: 10px 14px;
   border-radius: 12px;
-  border: 1px solid rgba(245, 204, 116, 0.3);
-  background: rgba(245, 204, 116, 0.08);
+  border: 1px solid rgba(242, 215, 138, 0.3);
+  background: rgba(242, 215, 138, 0.08);
   color: #ffe9bf;
   font-size: 13.5px;
   font-weight: 600;
@@ -1682,7 +1986,7 @@ svg {
   border-radius: 999px;
   border: none;
   background: linear-gradient(135deg, #ffe3aa, #f5cc74);
-  color: #1e1626;
+  color: #1a1208;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 700;
@@ -1702,7 +2006,7 @@ svg {
   gap: 10px;
   padding: 18px 18px 14px;
   border-radius: 18px;
-  border: 1px solid rgba(245, 204, 116, 0.16);
+  border: 1px solid rgba(242, 215, 138, 0.16);
   background: linear-gradient(165deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03));
   overflow: hidden;
 }
@@ -1715,7 +2019,7 @@ svg {
   font-family: var(--serif);
   font-size: 68px;
   line-height: 1;
-  color: rgba(245, 204, 116, 0.16);
+  color: rgba(242, 215, 138, 0.16);
   pointer-events: none;
 }
 
@@ -1729,7 +2033,11 @@ svg {
   padding-right: 42px;
 }
 
-.message-to strong {
+.message-to strong,
+.message-to .message-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: #ffe9bf;
   font-weight: 800;
 }
@@ -2036,8 +2344,8 @@ svg {
   max-width: calc(100vw - 32px);
   padding: 11px 18px;
   border-radius: 999px;
-  border: 1px solid rgba(245, 204, 116, 0.45);
-  background: rgba(30, 24, 40, 0.96);
+  border: 1px solid rgba(242, 215, 138, 0.45);
+  background: rgba(26, 19, 11, 0.96);
   color: #ffe9bf;
   font-size: 13.5px;
   font-weight: 700;
@@ -2049,9 +2357,39 @@ svg {
 /* ============================================================
    Responsive
    ============================================================ */
+@media (min-width: 1240px) {
+  /* 넓은 화면: 브랜딩은 가운데, 컨트롤은 오른쪽 위에 얹어 첫 화면에 시상대까지 들어오게 */
+  .results-header .header-controls {
+    position: absolute;
+    top: 0;
+    right: 0;
+    align-items: flex-end;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .results-header .header-controls .btn-ghost,
+  .results-header .header-controls .btn-outline {
+    padding: 7px 12px;
+    font-size: 12.5px;
+  }
+
+  .results-header .header-controls .switch-text {
+    font-size: 12px;
+  }
+
+  .results-header .header-controls .updated-at {
+    font-size: 11.5px;
+  }
+}
+
 @media (min-width: 1024px) {
   .results-wrap {
-    padding-top: 38px;
+    padding-top: 14px;
+  }
+
+  .results-wrap .results-header .poster-script {
+    font-size: clamp(42px, 4vw, 54px);
   }
 
   .kpi-grid {
@@ -2059,7 +2397,7 @@ svg {
   }
 
   .kpi-card {
-    padding: 20px 22px 18px;
+    padding: 12px 20px 10px;
   }
 
   .podium {
@@ -2083,12 +2421,47 @@ svg {
 
 @media (max-width: 700px) {
   .results-header {
-    align-items: flex-start;
+    align-items: center;
   }
 
   .header-controls {
-    align-items: flex-start;
+    align-items: center;
+    justify-content: center;
     width: 100%;
+  }
+
+  .results-header .poster-script {
+    font-size: clamp(42px, 12.4vw, 56px);
+  }
+
+  .results-header .poster-script span {
+    display: block;
+  }
+
+  .poster-logo {
+    height: 46px;
+  }
+
+  .poster-hero .poster-logo {
+    height: 58px;
+  }
+
+  .poster-meta {
+    font-size: 11px;
+    padding: 4px 11px;
+    gap: 1px 6px;
+  }
+
+  .poster-eventline {
+    gap: 0 8px;
+  }
+
+  .results-title {
+    font-size: clamp(24px, 7vw, 32px);
+  }
+
+  .results-subtitle {
+    font-size: 14.5px;
   }
 
   .kpi-grid {
@@ -2096,46 +2469,112 @@ svg {
   }
 
   .podium {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding-top: 4px;
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 8px;
+    padding: 20px 0 4px;
   }
 
   .podium-card {
     max-width: none;
-    width: 100%;
-    padding: 14px 16px;
-    order: initial;
+    width: auto;
+    flex: 1 1 0;
   }
 
   .podium-card.podium-1 {
-    order: 0;
-    padding: 18px 16px 16px;
+    --pedestal-h: 68px;
   }
 
   .podium-card.podium-2 {
-    order: 1;
+    --pedestal-h: 50px;
   }
 
   .podium-card.podium-3 {
-    order: 2;
+    --pedestal-h: 36px;
+  }
+
+  .podium-info {
+    padding: 10px 4px 10px;
+    gap: 3px;
+    border-radius: 14px 14px 8px 8px;
+  }
+
+  .podium-card.podium-1 .podium-info {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .podium-crown {
+    font-size: 16px;
   }
 
   .podium-medal {
-    font-size: 26px;
+    font-size: 22px;
   }
 
   .podium-1 .podium-medal {
-    font-size: 32px;
+    font-size: 26px;
+  }
+
+  .podium-rank {
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
   }
 
   .podium-name,
   .podium-1 .podium-name {
-    font-size: 20px;
+    font-size: 19px;
+    gap: 1px;
+  }
+
+  .podium-name .name-mosaic {
+    gap: 1.5px;
+    margin-left: 1px;
+  }
+
+  .podium-name .name-mosaic i {
+    width: 0.42em;
+    height: 0.66em;
+    border-radius: 2px;
+  }
+
+  .podium-info .badge {
+    padding: 2px 6px;
+    font-size: 9.5px;
+    gap: 2px;
   }
 
   .podium-count {
+    font-size: 14px;
+  }
+
+  .podium-share {
+    font-size: 11px;
+  }
+
+  .podium-bar {
+    height: 5px;
+    margin-top: 4px;
+  }
+
+  .podium-1 .podium-bar {
+    height: 6px;
+  }
+
+  .podium-pedestal {
+    border-radius: 3px 3px 10px 10px;
+  }
+
+  .podium-pedestal-no {
+    font-size: 22px;
+  }
+
+  .podium-1 .podium-pedestal-no {
+    font-size: 28px;
+  }
+
+  .podium-3 .podium-pedestal-no {
     font-size: 18px;
   }
 }

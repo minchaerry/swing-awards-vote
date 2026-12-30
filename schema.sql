@@ -25,8 +25,8 @@ CREATE TABLE IF NOT EXISTS settings (
 
 -- 기본 설정 (관리자 페이지에서 그대로 바꿀 수 있습니다)
 INSERT OR IGNORE INTO settings (key, value) VALUES
-  ('title',     '"연말파티 어워즈"'),
-  ('subtitle',  '"올해의 최애 리더 · 팔뤄 투표"'),
+  ('title',     '"스프 어워드"'),
+  ('subtitle',  '"최애 리더 · 팔뤄 투표"'),
   ('notice',    '""'),
   ('open',      'true'),
   ('updatedAt', '""');

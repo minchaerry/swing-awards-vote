@@ -185,8 +185,8 @@
     if (!data) return;
     var settings = data.settings || {};
 
-    var title = settings.title || '연말파티 어워즈';
-    var subtitle = settings.subtitle || '올해의 최애 리더 · 팔뤄 투표';
+    var title = settings.title || '스프 어워드';
+    var subtitle = settings.subtitle || '최애 리더 · 팔뤄 투표';
     els.eventTitle.textContent = title;
     els.eventSubtitle.textContent = subtitle;
     document.title = title + ' · 실시간 결과';
@@ -236,6 +236,19 @@
     return Math.round(Math.max(4, pct) * 10) / 10;
   }
 
+  // 닉네임 렌더링: 첫 글자만 보여주고 나머지는 글자 수만큼 모자이크 블록으로 가린다.
+  // (서버가 내려준 첫 글자와 가린 글자 수만 사용 — 원본 닉네임은 DOM에 들어가지 않음)
+  function maskHtml(first, maskCount) {
+    var html = '<span class="name-first">' + A.escapeHtml(first) + '</span>';
+    var count = Math.max(0, Number(maskCount) || 0);
+    if (count > 0) {
+      html += '<span class="name-mosaic" aria-hidden="true">';
+      for (var i = 0; i < count; i++) html += '<i></i>';
+      html += '</span>';
+    }
+    return html;
+  }
+
   function renderRankings() {
     var list = getTabList();
     var filterRole = state.tab === 'all' ? null : state.tab;
@@ -270,19 +283,25 @@
         var roleText = role === 'follower' ? '🌹 팔뤄' : '👑 리더';
         var selected = isSelected(entry.key, filterRole);
         var width = barWidth(entry.count, topCount);
+        var masked = entry.nameMasked || entry.nameFirst || '';
         return (
           '<button type="button" class="podium-card podium-' + pos + (selected ? ' is-selected' : '') + '"' +
-          ' data-key="' + A.escapeHtml(entry.key) + '" data-name="' + A.escapeHtml(entry.name) + '"' +
+          ' data-key="' + A.escapeHtml(entry.key) + '" data-name="' + A.escapeHtml(masked) + '"' +
           ' aria-pressed="' + (selected ? 'true' : 'false') + '"' +
-          ' aria-label="' + pos + '위 ' + A.escapeHtml(entry.name) + ', ' + entry.count + '표, ' + formatShare(entry.share) + '퍼센트. 한 마디 보기">' +
+          ' aria-label="' + pos + '위 ' + A.escapeHtml(masked) + ', ' + entry.count + '표, ' + formatShare(entry.share) + '퍼센트. 한 마디 보기">' +
+          '<span class="podium-info">' +
           (pos === 1 ? '<span class="podium-crown" aria-hidden="true">👑</span>' : '') +
           '<span class="podium-medal" aria-hidden="true">' + medal + '</span>' +
           '<span class="podium-rank">' + pos + '위</span>' +
-          '<span class="podium-name">' + A.escapeHtml(entry.name) + '</span>' +
+          '<span class="podium-name">' + maskHtml(entry.nameFirst, entry.nameMaskCount) + '</span>' +
           '<span class="badge badge-' + role + '">' + roleText + '</span>' +
           '<span class="podium-count"><strong>' + entry.count + '</strong>표</span>' +
-          '<span class="podium-bar" aria-hidden="true"><span class="podium-bar-fill" style="width:' + width + '%"></span></span>' +
           '<span class="podium-share">' + formatShare(entry.share) + '%</span>' +
+          '<span class="podium-bar" aria-hidden="true"><span class="podium-bar-fill" style="width:' + width + '%"></span></span>' +
+          '</span>' +
+          '<span class="podium-pedestal" aria-hidden="true">' +
+          '<span class="podium-pedestal-no">' + pos + '</span>' +
+          '</span>' +
           '</button>'
         );
       })
@@ -295,15 +314,16 @@
         var roleText = isFollower ? '🌹 팔뤄' : '👑 리더';
         var selected = isSelected(entry.key, filterRole);
         var width = barWidth(entry.count, topCount);
+        var masked = entry.nameMasked || entry.nameFirst || '';
         return (
           '<li><button type="button" class="rank-row-btn' +
           (index < 3 ? ' is-podium' : '') +
           (selected ? ' is-selected' : '') +
-          '" data-key="' + A.escapeHtml(entry.key) + '" data-name="' + A.escapeHtml(entry.name) + '"' +
+          '" data-key="' + A.escapeHtml(entry.key) + '" data-name="' + A.escapeHtml(masked) + '"' +
           ' aria-pressed="' + (selected ? 'true' : 'false') + '">' +
           '<span class="rank-no" aria-hidden="true">' + entry.rank + '</span>' +
           '<span class="rank-main">' +
-          '<span class="rank-name">' + A.escapeHtml(entry.name) +
+          '<span class="rank-name"><span class="masked-name">' + maskHtml(entry.nameFirst, entry.nameMaskCount) + '</span>' +
           '<span class="badge badge-' + role + '">' + roleText + '</span>' +
           '</span>' +
           '<span class="rank-bar" aria-hidden="true"><span class="rank-bar-fill' + (isFollower ? ' follower' : '') + '" style="width:' + width + '%"></span></span>' +
@@ -353,7 +373,7 @@
         return (
           '<article class="message-card">' +
           '<div class="message-head">' +
-          '<span class="message-to">To. <strong>' + A.escapeHtml(m.targetName) + '</strong></span>' +
+          '<span class="message-to">To. <strong class="message-target">' + maskHtml(m.targetNameFirst, m.targetNameMaskCount) + '</strong></span>' +
           '<span class="badge badge-' + role + '">' + roleText + '</span>' +
           '</div>' +
           '<p class="message-body">' + A.escapeHtml(m.message) + '</p>' +

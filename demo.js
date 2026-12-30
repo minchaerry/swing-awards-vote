@@ -9,8 +9,8 @@
   var LIMITS = { voterName: 20, targetName: 30, message: 300 };
 
   var DEFAULT_SETTINGS = {
-    title: '연말파티 어워즈',
-    subtitle: '올해의 최애 리더 · 팔뤄 투표',
+    title: '스프 어워드',
+    subtitle: '최애 리더 · 팔뤄 투표',
     notice: '',
     open: true,
   };
@@ -319,6 +319,70 @@
     return { totals: totals, rankings: rankings, messages: messages };
   }
 
+  // ---------- 공개 결과(/results)용 마스킹 (서버 functions/_lib/votes.js 와 같은 규칙) ----------
+
+  function maskName(name) {
+    var chars = Array.from(tidyName(name));
+    if (chars.length === 0) return { first: '', maskCount: 0 };
+    return { first: chars[0], maskCount: Math.max(0, chars.length - 1) };
+  }
+
+  function publicKey(key) {
+    var str = 'swing-awards-vote::' + String(key === null || key === undefined ? '' : key);
+    var h1 = 0xdeadbeef ^ 0x9e3779b9;
+    var h2 = 0x41c6ce57;
+    for (var i = 0; i < str.length; i++) {
+      var ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    var n = 4294967296 * (2097151 & h2) + (h1 >>> 0);
+    return 'c' + n.toString(36);
+  }
+
+  function toPublicResults(aggregated) {
+    var rankings = {};
+    ['all', 'leader', 'follower'].forEach(function (tab) {
+      rankings[tab] = ((aggregated && aggregated.rankings && aggregated.rankings[tab]) || []).map(function (entry) {
+        var masked = maskName(entry.name);
+        return {
+          rank: entry.rank,
+          key: publicKey(entry.key),
+          role: entry.role,
+          roleLabel: entry.roleLabel,
+          count: entry.count,
+          share: entry.share,
+          nameFirst: masked.first,
+          nameMaskCount: masked.maskCount,
+          nameMasked: masked.first + '●'.repeat(masked.maskCount),
+        };
+      });
+    });
+    var messages = ((aggregated && aggregated.messages) || []).map(function (message) {
+      var masked = maskName(message.targetName);
+      return {
+        id: message.id,
+        voterName: message.voterName,
+        isAnonymous: message.isAnonymous,
+        targetRole: message.targetRole,
+        roleLabel: message.roleLabel,
+        targetKey: publicKey(message.targetKey),
+        targetNameFirst: masked.first,
+        targetNameMaskCount: masked.maskCount,
+        targetNameMasked: masked.first + '●'.repeat(masked.maskCount),
+        message: message.message,
+        createdAt: message.createdAt,
+      };
+    });
+    return {
+      totals: aggregated ? aggregated.totals : { total: 0, leader: 0, follower: 0, messages: 0 },
+      rankings: rankings,
+      messages: messages,
+    };
+  }
+
   // ---------- 샘플 데이터 (로컬 미리보기용 12건) ----------
 
   function seedState() {
@@ -473,13 +537,13 @@
     }
 
     if (method === 'GET' && path === '/api/results') {
-      var agg = aggregateVotes(state.votes);
+      var aggPub = toPublicResults(aggregateVotes(state.votes));
       return {
         ok: true,
         settings: state.settings,
-        totals: agg.totals,
-        rankings: agg.rankings,
-        messages: agg.messages,
+        totals: aggPub.totals,
+        rankings: aggPub.rankings,
+        messages: aggPub.messages,
         serverTime: nowIso(),
       };
     }

@@ -1,10 +1,16 @@
 // 어워즈 설정 기본값 · 읽기/쓰기 · 투표 수 집계
 
 export const DEFAULT_SETTINGS = {
-  title: '연말파티 어워즈',
-  subtitle: '올해의 최애 리더 · 팔뤄 투표',
+  title: '스프 어워드',
+  subtitle: '최애 리더 · 팔뤄 투표',
   notice: '',
   open: true,
+};
+
+// 예전 기본값(초기 시드) — 저장돼 있으면 공식 포스터 카피로 옮긴다.
+export const LEGACY_DEFAULTS = {
+  title: '연말파티 어워즈',
+  subtitle: '올해의 최애 리더 · 팔뤄 투표',
 };
 
 export const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS);
@@ -32,8 +38,10 @@ export function coerceSettings(raw) {
   SETTING_KEYS.forEach(function (key) {
     merged[key] = src[key] !== undefined && src[key] !== null ? src[key] : DEFAULT_SETTINGS[key];
   });
-  const title = String(merged.title).replace(/\s+/g, ' ').trim().slice(0, 60);
-  const subtitle = String(merged.subtitle).replace(/\s+/g, ' ').trim().slice(0, 80);
+  let title = String(merged.title).replace(/\s+/g, ' ').trim().slice(0, 60);
+  let subtitle = String(merged.subtitle).replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (title === LEGACY_DEFAULTS.title) title = DEFAULT_SETTINGS.title;
+  if (subtitle === LEGACY_DEFAULTS.subtitle) subtitle = DEFAULT_SETTINGS.subtitle;
   return {
     title: title || DEFAULT_SETTINGS.title,
     subtitle: subtitle || DEFAULT_SETTINGS.subtitle,
