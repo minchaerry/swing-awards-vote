@@ -1471,6 +1471,57 @@ svg {
   color: var(--ink-muted);
 }
 
+/* 리더 · 팔뤄 분리 랭킹 — 두 개의 독립 시상식대 + 순위 블록 */
+.ranking-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+
+.ranking-block {
+  min-width: 0;
+}
+
+.block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  padding: 0 2px;
+}
+
+.block-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: clamp(17px, 2vw, 21px);
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.block-emoji {
+  font-size: 0.95em;
+  line-height: 1;
+}
+
+.block-desc {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1023px) {
+  /* 모바일·태블릿: 리더 아래에 팔뤄가 오도록 위·아래 배치, 사이에 은은한 구분선 */
+  .ranking-grid.is-dual .ranking-block + .ranking-block {
+    padding-top: 22px;
+    border-top: 1px solid rgba(242, 215, 138, 0.14);
+  }
+}
+
 .count-chip {
   display: inline-flex;
   align-items: center;
@@ -1495,6 +1546,8 @@ svg {
   justify-content: center;
   gap: 18px;
   padding: 14px 0 4px;
+  /* 1위 스포트라이트(::before 150%)가 2명만 있는 시상식대에서 화면 밖으로 넘치지 않도록 가로만 잘라낸다 */
+  overflow-x: clip;
 }
 
 .podium-card {
@@ -2400,6 +2453,94 @@ svg {
     padding: 12px 20px 10px;
   }
 
+  .ranking-grid.is-dual {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .ranking-grid.is-dual .ranking-block {
+    padding: 12px 14px 14px;
+    border-radius: 22px;
+    border: 1px solid rgba(242, 215, 138, 0.18);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
+  }
+
+  .ranking-grid.is-dual .ranking-block-follower {
+    border-color: rgba(216, 91, 123, 0.24);
+  }
+
+  .ranking-grid.is-dual .block-title {
+    font-size: 19px;
+  }
+
+  /* 두 시상식대가 1280×800 빔프로젝터 한 화면에 나란히 들어오도록 컴팩트하게 */
+  .ranking-grid.is-dual .podium {
+    gap: 12px;
+    padding: 6px 0 2px;
+  }
+
+  .ranking-grid.is-dual .podium-card.podium-1 {
+    --pedestal-h: 70px;
+  }
+
+  .ranking-grid.is-dual .podium-card.podium-2 {
+    --pedestal-h: 50px;
+  }
+
+  .ranking-grid.is-dual .podium-card.podium-3 {
+    --pedestal-h: 34px;
+  }
+
+  .ranking-grid.is-dual .podium-info {
+    padding: 7px 8px 8px;
+    gap: 2px;
+  }
+
+  .ranking-grid.is-dual .podium-card.podium-1 .podium-info {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+
+  .ranking-grid.is-dual .podium-crown {
+    font-size: 15px;
+    margin-bottom: -2px;
+  }
+
+  .ranking-grid.is-dual .podium-medal {
+    font-size: 22px;
+  }
+
+  .ranking-grid.is-dual .podium-1 .podium-medal {
+    font-size: 28px;
+  }
+
+  .ranking-grid.is-dual .podium-name,
+  .ranking-grid.is-dual .podium-1 .podium-name {
+    font-size: 21px;
+  }
+
+  .ranking-grid.is-dual .podium-count {
+    font-size: 15px;
+  }
+
+  .ranking-grid.is-dual .podium-pedestal-no {
+    font-size: 22px;
+  }
+
+  .ranking-grid.is-dual .podium-1 .podium-pedestal-no {
+    font-size: 30px;
+  }
+
+  .ranking-grid.is-dual .rank-list {
+    margin-top: 10px;
+    gap: 6px;
+  }
+
+  .ranking-grid.is-dual .rank-row-btn {
+    padding: 8px 12px;
+  }
+
   .podium {
     gap: 20px;
   }
@@ -2474,6 +2615,22 @@ svg {
     justify-content: center;
     gap: 8px;
     padding: 20px 0 4px;
+  }
+
+  .block-head {
+    margin-bottom: 2px;
+  }
+
+  .block-title {
+    font-size: 17.5px;
+  }
+
+  .block-desc {
+    font-size: 11.5px;
+  }
+
+  .ranking-grid {
+    gap: 22px;
   }
 
   .podium-card {

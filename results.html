@@ -85,11 +85,30 @@
     <section class="results-section" aria-labelledby="rankingHeading">
       <div class="section-head">
         <h2 id="rankingHeading" class="section-title">TOP 랭킹</h2>
-        <p class="section-desc" id="rankingScopeText">전체 득표 기준</p>
+        <p class="section-desc" id="rankingScopeText">리더 · 팔뤄 각각의 득표 기준</p>
       </div>
-      <div id="podium" class="podium" aria-live="polite"></div>
-      <ol id="rankList" class="rank-list" aria-label="전체 순위"></ol>
-      <div id="emptyResults" class="empty-state" hidden></div>
+
+      <div id="rankingGrid" class="ranking-grid is-dual">
+        <section class="ranking-block ranking-block-leader" id="leaderBlock" data-role="leader" aria-labelledby="leaderTitle">
+          <div class="block-head">
+            <h3 class="block-title" id="leaderTitle"><span class="block-emoji" aria-hidden="true">👑</span>최애 리더 TOP 3</h3>
+            <p class="block-desc" id="leaderScope">리더 총 0표 기준 · 0명</p>
+          </div>
+          <div id="leaderPodium" class="podium" aria-live="polite"></div>
+          <ol id="leaderRankList" class="rank-list" aria-label="최애 리더 전체 순위"></ol>
+          <div id="leaderEmpty" class="empty-state" hidden></div>
+        </section>
+
+        <section class="ranking-block ranking-block-follower" id="followerBlock" data-role="follower" aria-labelledby="followerTitle">
+          <div class="block-head">
+            <h3 class="block-title" id="followerTitle"><span class="block-emoji" aria-hidden="true">🌹</span>최애 팔뤄 TOP 3</h3>
+            <p class="block-desc" id="followerScope">팔뤄 총 0표 기준 · 0명</p>
+          </div>
+          <div id="followerPodium" class="podium" aria-live="polite"></div>
+          <ol id="followerRankList" class="rank-list" aria-label="최애 팔뤄 전체 순위"></ol>
+          <div id="followerEmpty" class="empty-state" hidden></div>
+        </section>
+      </div>
     </section>
 
     <section class="results-section" aria-labelledby="messagesHeading" id="messagesSection">

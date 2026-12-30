@@ -41,7 +41,7 @@ function makeRequest(method, urlPath, options = {}) {
   if (options.body !== undefined) {
     init.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
   }
-  return new Request('https://awards.test' + urlPath, init);
+  return new Request((options.origin || 'https://awards.test') + urlPath, init);
 }
 
 async function call(handler, method, urlPath, options = {}) {
@@ -128,7 +128,7 @@ async function main() {
     const res = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env });
     assert.equal(res.status, 200);
     assert.deepEqual(res.data.totals, { total: 0, leader: 0, follower: 0, messages: 0 });
-    assert.deepEqual(res.data.rankings, { all: [], leader: [], follower: [] });
+    assert.deepEqual(res.data.rankings, { leader: [], follower: [] });
     assert.deepEqual(res.data.messages, []);
   });
 
@@ -309,26 +309,15 @@ async function main() {
     assert.equal(follower[0].role, 'follower');
   });
 
-  await test('전체 랭킹: 두 역할 합산 + 동률은 같은 순위(1,1,3) + 먼저 나온 후보가 앞', async () => {
-    const all = results.rankings.all;
-    assert.equal(all.length, 3);
-    assert.equal(all[0].key, publicKey('스윙보리'));
-    assert.equal(all[0].nameMasked, '스●●●');
-    assert.equal(all[0].role, 'leader');
-    assert.equal(all[0].count, 3);
-    assert.equal(all[0].share, 37.5);
-    assert.equal(all[0].rank, 1);
-    assert.equal(all[1].key, publicKey('피쉬테일'));
-    assert.equal(all[1].nameMasked, '피●●●');
-    assert.equal(all[1].role, 'follower');
-    assert.equal(all[1].count, 3);
-    assert.equal(all[1].share, 37.5);
-    assert.equal(all[1].rank, 1);
-    assert.equal(all[2].key, publicKey('lindy루나'));
-    assert.equal(all[2].nameMasked, 'L●●●●●●');
-    assert.equal(all[2].count, 2);
-    assert.equal(all[2].share, 25);
-    assert.equal(all[2].rank, 3);
+  await test('공개 랭킹은 리더·팔뤄로만 분리 — 섞인 all 랭킹 없음 · 비율은 각자의 총 표 기준', async () => {
+    assert.equal('all' in results.rankings, false);
+    assert.deepEqual(Object.keys(results.rankings).sort(), ['follower', 'leader']);
+    // 리더: 3/5 = 60%, 2/5 = 40% · 팔뤄: 3/3 = 100% (전체 8표 기준이 아님)
+    assert.equal(results.rankings.leader[0].share, 60);
+    assert.equal(results.rankings.leader[1].share, 40);
+    assert.equal(results.rankings.follower[0].share, 100);
+    assert.equal(results.rankings.leader.length, 2);
+    assert.equal(results.rankings.follower.length, 1);
   });
 
   await test('한 마디 피드: 메시지 있는 표만, 최신순, 받는 사람도 마스킹 + 같은 익명 키', async () => {
@@ -369,7 +358,7 @@ async function main() {
       assert.ok(!raw.includes(secret), '원본 닉네임 노출: ' + secret);
     }
     // 모든 키는 익명 해시 형식 + 이름 원본 필드 없음
-    for (const tab of ['all', 'leader', 'follower']) {
+    for (const tab of ['leader', 'follower']) {
       for (const entry of results.rankings[tab]) {
         assert.match(entry.key, /^c[0-9a-z]+$/);
         assert.equal('name' in entry, false);
@@ -382,16 +371,135 @@ async function main() {
       assert.equal(m.targetNameMasked, m.targetNameFirst + '●'.repeat(m.targetNameMaskCount));
     }
     // 같은 후보는 랭킹·메시지에서 같은 키
-    assert.equal(results.rankings.all[0].key, results.rankings.leader[0].key);
-    assert.equal(results.rankings.all[1].key, results.rankings.follower[0].key);
-    assert.ok(results.messages.every((m) => m.targetKey === results.rankings[m.targetRole][0].key || results.messages.some(() => true)));
+    for (const m of results.messages) {
+      const list = results.rankings[m.targetRole] || [];
+      assert.ok(list.some((e) => e.key === m.targetKey), '메시지 대상 키가 랭킹과 일치');
+    }
   });
 
   await test('각 역할 필터 합계가 총계와 일치 (리더 5표 + 팔뤄 3표 = 8표)', () => {
     const sum = (list) => list.reduce((acc, e) => acc + e.count, 0);
     assert.equal(sum(results.rankings.leader), results.totals.leader);
     assert.equal(sum(results.rankings.follower), results.totals.follower);
-    assert.equal(sum(results.rankings.all), results.totals.total);
+    assert.equal(sum(results.rankings.leader) + sum(results.rankings.follower), results.totals.total);
+  });
+
+  console.log('\n[4-1] 중복 · 다중 투표 방지 (쿠키 av_voted · 닉네임 중복 · 익명)');
+
+  const dupEnv = {
+    DB: createD1(SCHEMA_PATH),
+    ADMIN_PASSWORD: 'test-pass-1234',
+    TOKEN_SECRET: 'unit-test-secret',
+  };
+
+  await test('투표 성공 응답에 1인 1표 쿠키 av_voted (Path=/ · Max-Age=2592000 · HttpOnly · SameSite=Lax · HTTPS는 Secure)', async () => {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: dupEnv,
+      body: { voterName: '스윙걸', isAnonymous: false, targetRole: 'leader', targetName: '스윙보리', message: '첫 표' },
+    });
+    assert.equal(res.status, 201);
+    const raw = res.headers.get('set-cookie') || '';
+    assert.match(raw, /^av_voted=[^;]+/);
+    assert.ok(raw.includes('Path=/'));
+    assert.ok(raw.includes('Max-Age=2592000'));
+    assert.ok(raw.includes('HttpOnly'));
+    assert.ok(raw.includes('SameSite=Lax'));
+    assert.ok(raw.includes('Secure'), 'HTTPS 요청에는 Secure가 붙어야 함');
+    // 반대로 로컬 http 요청에는 Secure를 붙이지 않는다
+    const httpRes = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: dupEnv,
+      origin: 'http://127.0.0.1:8791',
+      body: { isAnonymous: true, targetRole: 'follower', targetName: '피쉬테일', message: 'http 테스트' },
+    });
+    assert.equal(httpRes.status, 201);
+    const httpRaw = httpRes.headers.get('set-cookie') || '';
+    assert.match(httpRaw, /^av_voted=[^;]+/);
+    assert.ok(!httpRaw.includes('Secure'), 'http 요청에는 Secure가 붙으면 안 됨');
+  });
+
+  await test('av_voted 쿠키가 붙은 재투표 → 409 already_voted (본문 검증보다 먼저 차단)', async () => {
+    const before = await call(configApi.onRequestGet, 'GET', '/api/config', { env: dupEnv });
+    assert.equal(before.data.totalVotes, 2);
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: dupEnv,
+      cookie: 'av_voted=some-token',
+      body: { voterName: '다른사람', isAnonymous: false, targetRole: 'leader', targetName: '스윙보리', message: '두 번째 표' },
+    });
+    assert.equal(res.status, 409);
+    assert.equal(res.data.code, 'already_voted');
+    assert.equal(res.data.error, '이미 투표하셨어요. 한 사람당 한 표만 가능해요.');
+    // 빈 본문이어도 쿠키가 있으면 already_voted
+    const res2 = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: dupEnv,
+      cookie: 'av_voted=some-token',
+      body: {},
+    });
+    assert.equal(res2.status, 409);
+    assert.equal(res2.data.code, 'already_voted');
+    const after = await call(configApi.onRequestGet, 'GET', '/api/config', { env: dupEnv });
+    assert.equal(after.data.totalVotes, 2);
+  });
+
+  await test('동일 비익명 닉네임(공백·대소문자 변형 포함) 재투표 → 409 duplicate_voter_name', async () => {
+    for (const voterName of ['스윙걸', ' 스윙 걸 ', '스윙\u200B걸']) {
+      const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+        env: dupEnv,
+        body: { voterName, isAnonymous: false, targetRole: 'follower', targetName: '피쉬테일', message: '닉네임 중복' },
+      });
+      assert.equal(res.status, 409, voterName);
+      assert.equal(res.data.code, 'duplicate_voter_name');
+      assert.equal(res.data.error, '이미 투표한 닉네임이에요. 한 사람당 한 표만 가능해요!');
+      assert.equal(res.data.field, 'voterName');
+    }
+    // 대소문자 변형: Luna로 먼저 투표 → 'luna'/'LUNA' 재투표 차단
+    const first = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: dupEnv,
+      body: { voterName: 'Luna', isAnonymous: false, targetRole: 'leader', targetName: '린디루나', message: '첫 표' },
+    });
+    assert.equal(first.status, 201);
+    for (const voterName of ['luna', 'LUNA', ' Lu Na ']) {
+      const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+        env: dupEnv,
+        body: { voterName, isAnonymous: false, targetRole: 'leader', targetName: '린디루나' },
+      });
+      assert.equal(res.status, 409, voterName);
+      assert.equal(res.data.code, 'duplicate_voter_name');
+    }
+  });
+
+  await test('익명 투표 여러 명은 닉네임 중복 검사 없이 각자 가능 (쿠키 없는 브라우저 기준)', async () => {
+    const a = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: dupEnv,
+      body: { isAnonymous: true, targetRole: 'follower', targetName: '피쉬테일', message: '익명 1' },
+    });
+    assert.equal(a.status, 201);
+    const b = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: dupEnv,
+      body: { voterName: '익명', isAnonymous: true, targetRole: 'follower', targetName: '피쉬테일', message: '익명 2' },
+    });
+    assert.equal(b.status, 201);
+    const cfg = await call(configApi.onRequestGet, 'GET', '/api/config', { env: dupEnv });
+    assert.equal(cfg.data.totalVotes, 5); // 스윙걸 + 익명(http) + Luna + 익명 2명
+  });
+
+  await test('서로 다른 닉네임은 각자 한 표씩 가능 (쿠키 없으면 통과)', async () => {
+    const res = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: dupEnv,
+      body: { voterName: '재즈캣', isAnonymous: false, targetRole: 'leader', targetName: '스윙보리', message: '새 사람' },
+    });
+    assert.equal(res.status, 201);
+  });
+
+  await test('GET /api/config alreadyVoted: 쿠키 없으면 false · av_voted 쿠키 있으면 true', async () => {
+    const none = await call(configApi.onRequestGet, 'GET', '/api/config', { env: dupEnv });
+    assert.equal(none.status, 200);
+    assert.equal(none.data.alreadyVoted, false);
+    const voted = await call(configApi.onRequestGet, 'GET', '/api/config', { env: dupEnv, cookie: 'av_voted=some-token' });
+    assert.equal(voted.status, 200);
+    assert.equal(voted.data.alreadyVoted, true);
+    // 빈 값 쿠키는 투표한 것으로 치지 않는다
+    const empty = await call(configApi.onRequestGet, 'GET', '/api/config', { env: dupEnv, cookie: 'av_voted=' });
+    assert.equal(empty.data.alreadyVoted, false);
   });
 
   console.log('\n[5] 관리자 인증 · 내역 · 설정 · 삭제');

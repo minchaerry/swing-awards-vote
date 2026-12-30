@@ -5,6 +5,23 @@
 
   var STORAGE_KEY = 'swing_awards_demo_v1';
   var ADMIN_SESSION_KEY = 'swing_awards_demo_admin';
+  var VOTED_KEY = 'swing_awards_demo_voted_v1';
+
+  function isDemoVoted() {
+    try {
+      return window.localStorage.getItem(VOTED_KEY) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setDemoVoted() {
+    try {
+      window.localStorage.setItem(VOTED_KEY, '1');
+    } catch (e) {
+      // ignore
+    }
+  }
   var ROLE_LABELS = { leader: '리더', follower: '팔뤄' };
   var LIMITS = { voterName: 20, targetName: 30, message: 300 };
 
@@ -344,7 +361,7 @@
 
   function toPublicResults(aggregated) {
     var rankings = {};
-    ['all', 'leader', 'follower'].forEach(function (tab) {
+    ['leader', 'follower'].forEach(function (tab) {
       rankings[tab] = ((aggregated && aggregated.rankings && aggregated.rankings[tab]) || []).map(function (entry) {
         var masked = maskName(entry.name);
         return {
@@ -513,13 +530,37 @@
 
   function route(method, path, body, state) {
     if (method === 'GET' && path === '/api/config') {
-      return { ok: true, settings: state.settings, totalVotes: state.votes.length, serverTime: nowIso() };
+      return {
+        ok: true,
+        settings: state.settings,
+        totalVotes: state.votes.length,
+        alreadyVoted: isDemoVoted(),
+        serverTime: nowIso(),
+      };
     }
 
     if (method === 'POST' && path === '/api/votes') {
+      // 실서버와 같은 규칙: 이미 이 브라우저(미리보기 저장소)로 투표했으면 거절
+      if (isDemoVoted()) {
+        return { __error: makeErr(409, '이미 투표하셨어요. 한 사람당 한 표만 가능해요.', { code: 'already_voted' }) };
+      }
       var check = validateVoteInput(body, state.settings);
       if (check.error) return { __error: check.error };
       var value = check.value;
+      if (!value.isAnonymous) {
+        var voterKey = normalizeKey(value.voterName);
+        var duplicated = state.votes.some(function (row) {
+          return Number(row.is_anonymous) === 0 && normalizeKey(row.voter_name) === voterKey;
+        });
+        if (duplicated) {
+          return {
+            __error: makeErr(409, '이미 투표한 닉네임이에요. 한 사람당 한 표만 가능해요!', {
+              code: 'duplicate_voter_name',
+              field: 'voterName',
+            }),
+          };
+        }
+      }
       var row = {
         id: state.nextId,
         voter_name: value.voterName,
@@ -533,6 +574,7 @@
       state.nextId += 1;
       state.votes.push(row);
       saveState(state);
+      setDemoVoted();
       return { ok: true, vote: mapVoteRow(row) };
     }
 
@@ -644,6 +686,7 @@
     memoryAdmin = false;
     try {
       window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(VOTED_KEY);
       window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
     } catch (e) {
       // ignore

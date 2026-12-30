@@ -1,18 +1,23 @@
 // GET /api/config — 공개 투표 설정 + 누적 투표 수
-import { json, fail } from '../_lib/http.js';
+import { json, fail, getCookie } from '../_lib/http.js';
 import { getSettings, getVoteCount } from '../_lib/settings.js';
 
-export async function onRequestGet({ env }) {
+export const VOTED_COOKIE = 'av_voted';
+
+export async function onRequestGet({ request, env }) {
   if (!env.DB) {
     return fail('서버 설정 오류: D1 바인딩(DB)이 연결되지 않았어요.', 500, { code: 'db_not_bound' });
   }
   try {
     const settings = await getSettings(env);
     const totalVotes = await getVoteCount(env);
+    // 이 브라우저가 이미 투표했는지(av_voted 쿠키 존재 여부)를 페이지 로드 시 바로 알려 준다.
+    const alreadyVoted = !!(request && getCookie(request, VOTED_COOKIE));
     return json({
       ok: true,
       settings: settings,
       totalVotes: totalVotes,
+      alreadyVoted: alreadyVoted,
       serverTime: new Date().toISOString(),
     });
   } catch (err) {

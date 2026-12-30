@@ -1,22 +1,21 @@
-// 실시간 결과 페이지 (/results)
+// 실시간 결과 페이지 (/results) — 리더·팔뤄 랭킹 분리 표시
 (function () {
   'use strict';
 
   var A = window.Awards;
   var AUTO_KEY = 'swing_awards_auto_v1';
-  var TAB_META = {
-    all: { scope: '전체 득표 기준' },
-    leader: { scope: '최애 리더 득표 기준' },
-    follower: { scope: '최애 팔뤄 득표 기준' },
+  var ROLES = ['leader', 'follower'];
+  var ROLE_META = {
+    leader: { name: '리더', title: '최애 리더 TOP 3', badge: '👑 리더' },
+    follower: { name: '팔뤄', title: '최애 팔뤄 TOP 3', badge: '🌹 팔뤄' },
   };
   var EMPTY_TITLE = {
-    all: '아직 도착한 투표가 없어요',
     leader: '아직 리더 표가 없어요',
     follower: '아직 팔뤄 표가 없어요',
   };
 
   var state = { data: null, tab: 'all', filter: null, auto: true, timer: null, loading: false };
-  var els = {};
+  var els = { blocks: {} };
 
   function $(id) {
     return document.getElementById(id);
@@ -38,9 +37,7 @@
     els.kpiMessages = $('kpiMessages');
     els.tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab'));
     els.rankingScopeText = $('rankingScopeText');
-    els.podium = $('podium');
-    els.rankList = $('rankList');
-    els.emptyResults = $('emptyResults');
+    els.rankingGrid = $('rankingGrid');
     els.messageCountChip = $('messageCountChip');
     els.messageFilterBar = $('messageFilterBar');
     els.messageFilterText = $('messageFilterText');
@@ -48,6 +45,17 @@
     els.messageFeed = $('messageFeed');
     els.emptyMessages = $('emptyMessages');
     els.messagesSection = $('messagesSection');
+
+    ROLES.forEach(function (role) {
+      var block = document.querySelector('.ranking-block[data-role="' + role + '"]');
+      els.blocks[role] = {
+        block: block,
+        scope: block.querySelector('.block-desc'),
+        podium: block.querySelector('.podium'),
+        rankList: block.querySelector('.rank-list'),
+        empty: block.querySelector('.empty-state'),
+      };
+    });
 
     state.auto = readAutoPref();
     els.autoToggle.checked = state.auto;
@@ -102,8 +110,8 @@
       renderAll();
     });
 
-    els.podium.addEventListener('click', onCandidateClick);
-    els.rankList.addEventListener('click', onCandidateClick);
+    // 후보 클릭은 두 랭킹 블록(포디움·전체 순위) 모두에서 공통 처리
+    els.rankingGrid.addEventListener('click', onCandidateClick);
 
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && state.auto) load(false);
@@ -111,7 +119,8 @@
   }
 
   function setTab(tab) {
-    if (!TAB_META[tab] || state.tab === tab) return;
+    if (!ROLE_META[tab] && tab !== 'all') return;
+    if (state.tab === tab) return;
     state.tab = tab;
     state.filter = null;
     renderAll();
@@ -121,9 +130,11 @@
     var target = ev.target;
     var btn = target && target.closest ? target.closest('button[data-key]') : null;
     if (!btn) return;
+    var block = btn.closest ? btn.closest('.ranking-block') : null;
+    var role = block ? block.getAttribute('data-role') : null;
+    if (role !== 'leader' && role !== 'follower') return;
     var key = btn.getAttribute('data-key') || '';
     var name = btn.getAttribute('data-name') || '';
-    var role = state.tab === 'all' ? null : state.tab;
     if (state.filter && state.filter.key === key && state.filter.role === role) {
       state.filter = null;
     } else {
@@ -217,8 +228,8 @@
     renderMessages();
   }
 
-  function getTabList() {
-    return (state.data && state.data.rankings && state.data.rankings[state.tab]) || [];
+  function getRoleList(role) {
+    return (state.data && state.data.rankings && state.data.rankings[role]) || [];
   }
 
   function isSelected(key, role) {
@@ -249,99 +260,125 @@
     return html;
   }
 
+  function filterStillValid() {
+    if (!state.filter) return true;
+    var roles = state.tab === 'all' ? ROLES : [state.tab];
+    return roles.some(function (role) {
+      return getRoleList(role).some(function (entry) {
+        return entry.key === state.filter.key && entry.role === state.filter.role;
+      });
+    });
+  }
+
   function renderRankings() {
-    var list = getTabList();
-    var filterRole = state.tab === 'all' ? null : state.tab;
+    if (!filterStillValid()) state.filter = null;
 
-    if (state.filter && filterRole !== null && state.filter.role !== filterRole) state.filter = null;
-    if (state.filter && !list.some(function (entry) { return entry.key === state.filter.key; })) {
-      state.filter = null;
+    var totals = state.data.totals || {};
+    var dual = state.tab === 'all';
+    els.rankingGrid.classList.toggle('is-dual', dual);
+    els.rankingGrid.classList.toggle('is-single', !dual);
+
+    var leaderTotal = Number(totals.leader) || 0;
+    var followerTotal = Number(totals.follower) || 0;
+    if (dual) {
+      els.rankingScopeText.textContent =
+        '리더 ' + leaderTotal + '표 · 팔뤄 ' + followerTotal + '표 각각의 득표 기준';
+    } else if (state.tab === 'leader') {
+      els.rankingScopeText.textContent = '리더 ' + leaderTotal + '표 기준';
+    } else {
+      els.rankingScopeText.textContent = '팔뤄 ' + followerTotal + '표 기준';
     }
 
-    els.rankingScopeText.textContent = TAB_META[state.tab].scope + ' · ' + list.length + '명';
+    ROLES.forEach(function (role) {
+      var be = els.blocks[role];
+      var show = dual || state.tab === role;
+      be.block.hidden = !show;
 
-    if (list.length === 0) {
-      els.podium.innerHTML = '';
-      els.rankList.innerHTML = '';
-      els.emptyResults.hidden = false;
-      els.emptyResults.innerHTML =
-        '<p class="empty-title">' + EMPTY_TITLE[state.tab] + '</p>' +
-        '<p class="empty-sub">첫 번째 최애에게 한 표를 보내 주세요!</p>' +
-        '<a class="btn-primary btn-link" href="/">투표하러 가기 →</a>';
-      return;
-    }
+      var list = getRoleList(role);
+      var roleTotal = role === 'leader' ? leaderTotal : followerTotal;
+      be.scope.textContent = ROLE_META[role].name + ' 총 ' + roleTotal + '표 기준 · ' + list.length + '명';
 
-    els.emptyResults.hidden = true;
-    var topCount = list[0].count;
+      if (list.length === 0) {
+        be.podium.innerHTML = '';
+        be.rankList.innerHTML = '';
+        be.empty.hidden = false;
+        be.empty.innerHTML =
+          '<p class="empty-title">' + EMPTY_TITLE[role] + '</p>' +
+          '<p class="empty-sub">첫 번째 최애에게 한 표를 보내 주세요!</p>' +
+          '<a class="btn-primary btn-link" href="/">투표하러 가기 →</a>';
+        return;
+      }
 
-    els.podium.innerHTML = list
-      .slice(0, 3)
-      .map(function (entry, index) {
-        var pos = index + 1;
-        var medal = ['🥇', '🥈', '🥉'][index];
-        var role = entry.role === 'follower' ? 'follower' : 'leader';
-        var roleText = role === 'follower' ? '🌹 팔뤄' : '👑 리더';
-        var selected = isSelected(entry.key, filterRole);
-        var width = barWidth(entry.count, topCount);
-        var masked = entry.nameMasked || entry.nameFirst || '';
-        return (
-          '<button type="button" class="podium-card podium-' + pos + (selected ? ' is-selected' : '') + '"' +
-          ' data-key="' + A.escapeHtml(entry.key) + '" data-name="' + A.escapeHtml(masked) + '"' +
-          ' aria-pressed="' + (selected ? 'true' : 'false') + '"' +
-          ' aria-label="' + pos + '위 ' + A.escapeHtml(masked) + ', ' + entry.count + '표, ' + formatShare(entry.share) + '퍼센트. 한 마디 보기">' +
-          '<span class="podium-info">' +
-          (pos === 1 ? '<span class="podium-crown" aria-hidden="true">👑</span>' : '') +
-          '<span class="podium-medal" aria-hidden="true">' + medal + '</span>' +
-          '<span class="podium-rank">' + pos + '위</span>' +
-          '<span class="podium-name">' + maskHtml(entry.nameFirst, entry.nameMaskCount) + '</span>' +
-          '<span class="badge badge-' + role + '">' + roleText + '</span>' +
-          '<span class="podium-count"><strong>' + entry.count + '</strong>표</span>' +
-          '<span class="podium-share">' + formatShare(entry.share) + '%</span>' +
-          '<span class="podium-bar" aria-hidden="true"><span class="podium-bar-fill" style="width:' + width + '%"></span></span>' +
-          '</span>' +
-          '<span class="podium-pedestal" aria-hidden="true">' +
-          '<span class="podium-pedestal-no">' + pos + '</span>' +
-          '</span>' +
-          '</button>'
-        );
-      })
-      .join('');
+      be.empty.hidden = true;
+      var topCount = list[0].count;
 
-    els.rankList.innerHTML = list
-      .map(function (entry, index) {
-        var role = entry.role === 'follower' ? 'follower' : 'leader';
-        var isFollower = role === 'follower';
-        var roleText = isFollower ? '🌹 팔뤄' : '👑 리더';
-        var selected = isSelected(entry.key, filterRole);
-        var width = barWidth(entry.count, topCount);
-        var masked = entry.nameMasked || entry.nameFirst || '';
-        return (
-          '<li><button type="button" class="rank-row-btn' +
-          (index < 3 ? ' is-podium' : '') +
-          (selected ? ' is-selected' : '') +
-          '" data-key="' + A.escapeHtml(entry.key) + '" data-name="' + A.escapeHtml(masked) + '"' +
-          ' aria-pressed="' + (selected ? 'true' : 'false') + '">' +
-          '<span class="rank-no" aria-hidden="true">' + entry.rank + '</span>' +
-          '<span class="rank-main">' +
-          '<span class="rank-name"><span class="masked-name">' + maskHtml(entry.nameFirst, entry.nameMaskCount) + '</span>' +
-          '<span class="badge badge-' + role + '">' + roleText + '</span>' +
-          '</span>' +
-          '<span class="rank-bar" aria-hidden="true"><span class="rank-bar-fill' + (isFollower ? ' follower' : '') + '" style="width:' + width + '%"></span></span>' +
-          '</span>' +
-          '<span class="rank-count">' + entry.count + '표</span>' +
-          '<span class="rank-pct">' + formatShare(entry.share) + '%</span>' +
-          '</button></li>'
-        );
-      })
-      .join('');
+      be.podium.innerHTML = list
+        .slice(0, 3)
+        .map(function (entry, index) {
+          var pos = index + 1;
+          var medal = ['🥇', '🥈', '🥉'][index];
+          var selected = isSelected(entry.key, role);
+          var width = barWidth(entry.count, topCount);
+          var masked = entry.nameMasked || entry.nameFirst || '';
+          return (
+            '<button type="button" class="podium-card podium-' + pos + (selected ? ' is-selected' : '') + '"' +
+            ' data-key="' + A.escapeHtml(entry.key) + '" data-name="' + A.escapeHtml(masked) + '"' +
+            ' aria-pressed="' + (selected ? 'true' : 'false') + '"' +
+            ' aria-label="' + ROLE_META[role].name + ' ' + pos + '위 ' + A.escapeHtml(masked) + ', ' + entry.count + '표, ' + formatShare(entry.share) + '퍼센트. 한 마디 보기">' +
+            '<span class="podium-info">' +
+            (pos === 1 ? '<span class="podium-crown" aria-hidden="true">👑</span>' : '') +
+            '<span class="podium-medal" aria-hidden="true">' + medal + '</span>' +
+            '<span class="podium-rank">' + pos + '위</span>' +
+            '<span class="podium-name">' + maskHtml(entry.nameFirst, entry.nameMaskCount) + '</span>' +
+            '<span class="badge badge-' + role + '">' + ROLE_META[role].badge + '</span>' +
+            '<span class="podium-count"><strong>' + entry.count + '</strong>표</span>' +
+            '<span class="podium-share">' + formatShare(entry.share) + '%</span>' +
+            '<span class="podium-bar" aria-hidden="true"><span class="podium-bar-fill" style="width:' + width + '%"></span></span>' +
+            '</span>' +
+            '<span class="podium-pedestal" aria-hidden="true">' +
+            '<span class="podium-pedestal-no">' + pos + '</span>' +
+            '</span>' +
+            '</button>'
+          );
+        })
+        .join('');
+
+      be.rankList.innerHTML = list
+        .map(function (entry, index) {
+          var isFollower = role === 'follower';
+          var selected = isSelected(entry.key, role);
+          var width = barWidth(entry.count, topCount);
+          var masked = entry.nameMasked || entry.nameFirst || '';
+          return (
+            '<li><button type="button" class="rank-row-btn' +
+            (index < 3 ? ' is-podium' : '') +
+            (selected ? ' is-selected' : '') +
+            '" data-key="' + A.escapeHtml(entry.key) + '" data-name="' + A.escapeHtml(masked) + '"' +
+            ' aria-pressed="' + (selected ? 'true' : 'false') + '">' +
+            '<span class="rank-no" aria-hidden="true">' + entry.rank + '</span>' +
+            '<span class="rank-main">' +
+            '<span class="rank-name"><span class="masked-name">' + maskHtml(entry.nameFirst, entry.nameMaskCount) + '</span>' +
+            '<span class="badge badge-' + role + '">' + ROLE_META[role].badge + '</span>' +
+            '</span>' +
+            '<span class="rank-bar" aria-hidden="true"><span class="rank-bar-fill' + (isFollower ? ' follower' : '') + '" style="width:' + width + '%"></span></span>' +
+            '</span>' +
+            '<span class="rank-count">' + entry.count + '표</span>' +
+            '<span class="rank-pct">' + formatShare(entry.share) + '%</span>' +
+            '</button></li>'
+          );
+        })
+        .join('');
+    });
   }
 
   function renderMessages() {
     var all = (state.data && state.data.messages) || [];
     var list = all.filter(function (m) {
+      // 현재 탭에 맞춰 표시: 전체 탭은 모든 한 마디, 리더/팔뤄 탭은 해당 역할에게 온 한 마디만
+      if (state.tab !== 'all' && m.targetRole !== state.tab) return false;
       if (!state.filter) return true;
       if (m.targetKey !== state.filter.key) return false;
-      if (state.filter.role && m.targetRole !== state.filter.role) return false;
+      if (m.targetRole !== state.filter.role) return false;
       return true;
     });
 
@@ -368,7 +405,7 @@
     els.messageFeed.innerHTML = list
       .map(function (m) {
         var role = m.targetRole === 'follower' ? 'follower' : 'leader';
-        var roleText = role === 'follower' ? '🌹 팔뤄' : '👑 리더';
+        var roleText = ROLE_META[role].badge;
         var fromName = m.isAnonymous ? '익명' : m.voterName;
         return (
           '<article class="message-card">' +

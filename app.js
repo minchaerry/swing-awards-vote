@@ -3,12 +3,29 @@
   'use strict';
 
   var A = window.Awards;
+  var VOTED_KEY = 'swing_awards_voted_v1';
   var settings = null;
   var submitting = false;
   var els = {};
 
   function $(id) {
     return document.getElementById(id);
+  }
+
+  function readVotedFlag() {
+    try {
+      return window.localStorage.getItem(VOTED_KEY) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setVotedFlag() {
+    try {
+      window.localStorage.setItem(VOTED_KEY, '1');
+    } catch (e) {
+      // 저장소를 못 써도 서버 쿠키가 막아 준다
+    }
   }
 
   function init() {
@@ -29,6 +46,7 @@
     els.submitLabel = els.submitBtn.querySelector('.btn-label');
     els.voteSection = $('voteSection');
     els.donePanel = $('donePanel');
+    els.alreadyVotedPanel = $('alreadyVotedPanel');
     els.closedPanel = $('closedPanel');
     els.closedText = $('closedText');
     els.noticeBanner = $('noticeBanner');
@@ -77,6 +95,12 @@
 
     if (settings.open !== true) {
       showClosed(settings);
+      return;
+    }
+
+    // 이 브라우저가 이미 투표했으면(서버 쿠키 또는 로컬 기록) 투표 폼 대신 완료 안내 카드
+    if (data.alreadyVoted || readVotedFlag()) {
+      showAlreadyVoted();
     }
   }
 
@@ -258,13 +282,20 @@
           showClosed(settings);
           return;
         }
+        if (err && err.code === 'already_voted') {
+          setVotedFlag();
+          showAlreadyVoted();
+          return;
+        }
         showError((err && err.error) || '투표를 보내지 못했어요. 잠시 후 다시 시도해 주세요.', err && err.field);
         if (err && err.field) focusField(err.field);
       });
   }
 
   function showDone(vote) {
+    setVotedFlag();
     els.voteSection.hidden = true;
+    els.alreadyVotedPanel.hidden = true;
     els.closedPanel.hidden = true;
     els.donePanel.hidden = false;
 
@@ -279,9 +310,19 @@
     window.scrollTo({ top: 0, behavior: A.prefersReducedMotion() ? 'auto' : 'smooth' });
   }
 
+  function showAlreadyVoted() {
+    setVotedFlag();
+    els.voteSection.hidden = true;
+    els.donePanel.hidden = true;
+    els.closedPanel.hidden = true;
+    els.alreadyVotedPanel.hidden = false;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
   function showClosed(currentSettings) {
     els.voteSection.hidden = true;
     els.donePanel.hidden = true;
+    els.alreadyVotedPanel.hidden = true;
     els.closedPanel.hidden = false;
     if (currentSettings && currentSettings.notice) {
       els.closedText.textContent = currentSettings.notice;

@@ -70,8 +70,9 @@ export function publicKey(key) {
 // aggregateVotes(원본 실명 포함) 결과를 공개 결과 페이지용으로 변환한다.
 // 관리자 API(/api/admin/votes)는 이 함수를 거치지 않고 원본 닉네임을 그대로 쓴다.
 export function toPublicResults(aggregated) {
+  // 공개 결과는 리더·팔뤄를 섞지 않고 각자 따로 랭킹을 내려보낸다. (비율도 각자의 총 표 기준)
   const rankings = {};
-  ['all', 'leader', 'follower'].forEach(function (tab) {
+  ['leader', 'follower'].forEach(function (tab) {
     rankings[tab] = ((aggregated && aggregated.rankings && aggregated.rankings[tab]) || []).map(function (entry) {
       const masked = maskName(entry.name);
       return {

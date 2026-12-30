@@ -224,38 +224,115 @@ def run_live(browser):
 
     code, data = api("GET", "/api/results")
     check("연속 클릭 3번에도 1건만 저장 (중복 제출 방지)", data["totals"] == {"total": 1, "leader": 1, "follower": 0, "messages": 1}, data["totals"])
-    check("완료 화면 버튼 클릭 → /results 이동", True)
-    page.click("#doneResultsLink")
-    page.wait_for_selector(".podium-card", timeout=8000)
-    check("결과 페이지 이동 후 주소 /results", page.url.rstrip("/").endswith("/results"), page.url)
+    check("제출 후 localStorage에 투표 완료 플래그 저장", page.evaluate("localStorage.getItem('swing_awards_voted_v1')") == "1")
 
-    # ---------- 2) 결과 페이지 모바일 (1표 상태) ----------
+    # 제출 후 새로고침 → 투표 폼 대신 '이미 소중한 한 표를 보내셨어요!' 잠금 카드
+    page.reload(wait_until="networkidle")
+    page.wait_for_selector("#alreadyVotedPanel:not([hidden])", timeout=8000)
+    lock_text = " ".join(page.inner_text("#alreadyVotedPanel").split())
+    check(
+        "제출 후 새로고침 → '이미 소중한 한 표를 보내셨어요!' 잠금 카드 · 투표 폼 숨김",
+        page.locator("#alreadyVotedPanel").is_visible()
+        and page.locator("#voteSection").is_hidden()
+        and "이미 소중한 한 표를 보내셨어요!" in lock_text
+        and page.get_attribute("#alreadyVotedResultsLink", "href") == "/results",
+        lock_text,
+    )
+    # localStorage를 지워도 서버 쿠키(av_voted)로 계속 잠김
+    page.evaluate("localStorage.clear()")
+    page.reload(wait_until="networkidle")
+    page.wait_for_selector("#alreadyVotedPanel:not([hidden])", timeout=8000)
+    check(
+        "localStorage를 지워도 서버 쿠키(av_voted)로 다시 투표 불가",
+        page.locator("#alreadyVotedPanel").is_visible() and page.locator("#voteSection").is_hidden(),
+    )
+    av_cookies = [c for c in page.context.cookies() if c["name"] == "av_voted"]
+    check(
+        "av_voted 쿠키: HttpOnly · SameSite=Lax · Path=/ · 30일 유지",
+        len(av_cookies) == 1
+        and av_cookies[0]["httpOnly"] is True
+        and av_cookies[0]["sameSite"] == "Lax"
+        and av_cookies[0]["path"] == "/"
+        and av_cookies[0]["expires"] > time.time() + 20 * 86400,
+        av_cookies,
+    )
+    page.click("#alreadyVotedResultsLink")
+    page.wait_for_selector(".podium-card", timeout=8000)
+    check("잠금 카드 버튼 → /results 이동", page.url.rstrip("/").endswith("/results"), page.url)
+
+    # ---------- 2) 결과 페이지 모바일 (1표 상태) — 리더·팔뤄 분리 랭킹 ----------
     check("결과 KPI 1/1/0/1", [page.inner_text(s) for s in ("#kpiTotal", "#kpiLeader", "#kpiFollower", "#kpiMessages")] == ["1", "1", "0", "1"])
-    ptext1 = page.inner_text("#podium")
-    check("포디움 1명: 스(모자이크 3칸) 🥇 1위 1표 100%", page.locator(".podium-card").count() == 1 and page.inner_text(".podium-1 .name-first") == "스" and page.locator(".podium-1 .name-mosaic i").count() == 3 and "스윙보리" not in ptext1 and "🥇" in ptext1 and "1위" in ptext1 and "1표" in ptext1 and "100%" in ptext1, ptext1.replace("\n", " "))
+    lblock = page.locator('.ranking-block[data-role="leader"]')
+    fblock = page.locator('.ranking-block[data-role="follower"]')
+    check("전체 탭: 리더·팔뤄 두 섹션이 따로 나란히(모바일은 위·아래) 노출", lblock.is_visible() and fblock.is_visible() and lblock.bounding_box()["y"] < fblock.bounding_box()["y"])
+    check(
+        "리더 섹션 제목 · '리더 총 1표 기준 · 1명'",
+        "최애 리더 TOP 3" in page.inner_text("#leaderTitle") and page.inner_text("#leaderScope") == "리더 총 1표 기준 · 1명",
+        page.inner_text("#leaderScope"),
+    )
+    ptext1 = page.inner_text("#leaderPodium")
+    check(
+        "리더 포디움 1명: 스(모자이크 3칸) 🥇 1위 1표 100%",
+        lblock.locator(".podium-card").count() == 1
+        and page.inner_text("#leaderPodium .podium-1 .name-first") == "스"
+        and page.locator("#leaderPodium .podium-1 .name-mosaic i").count() == 3
+        and "스윙보리" not in ptext1 and "🥇" in ptext1 and "1위" in ptext1 and "1표" in ptext1 and "100%" in ptext1,
+        ptext1.replace("\n", " "),
+    )
+    check(
+        "팔뤄 섹션: 표가 없으면 빈 상태 '아직 팔뤄 표가 없어요' · 포디움 없음",
+        fblock.locator(".podium-card").count() == 0
+        and page.locator("#followerEmpty").is_visible()
+        and "아직 팔뤄 표가 없어요" in page.inner_text("#followerEmpty") and page.inner_text("#followerScope") == "팔뤄 총 0표 기준 · 0명",
+        page.inner_text("#followerScope"),
+    )
     page.click("#tabFollower")
     page.wait_for_timeout(120)
-    check("팔뤄 탭: 아직 표 없음 빈 상태", page.locator("#emptyResults").is_visible() and "아직 팔뤄 표가 없어요" in page.inner_text("#emptyResults"))
+    check(
+        "팔뤄 탭: 리더 섹션 숨김 · 팔뤄 빈 상태",
+        page.locator("#leaderBlock").is_hidden() and page.locator("#followerBlock").is_visible()
+        and page.locator("#followerEmpty").is_visible() and "아직 팔뤄 표가 없어요" in page.inner_text("#followerEmpty"),
+    )
     page.click("#tabLeader")
     page.wait_for_timeout(120)
-    check("리더 탭: 스(1명)만", page.locator(".podium-card").count() == 1 and page.inner_text(".podium-1 .name-first") == "스" and "스윙보리" not in page.inner_text("#podium"))
+    check(
+        "리더 탭: 리더 섹션만 · 스(1명)만 · 팔뤄 숨김",
+        page.locator("#leaderBlock").is_visible() and page.locator("#followerBlock").is_hidden()
+        and page.locator("#leaderBlock .podium-card").count() == 1
+        and page.inner_text("#leaderBlock .podium-1 .name-first") == "스" and "스윙보리" not in page.inner_text("#leaderPodium"),
+    )
     page.click("#tabAll")
     page.wait_for_timeout(120)
     card1 = " ".join(page.inner_text(".message-card").split())
     check("전체 탭: 메시지 1건 표시 · 받는 사람 모자이크 (To. 스 + 3칸)", page.locator(".message-card").count() == 1 and "To. 스" in card1 and page.locator(".message-card .message-target .name-mosaic i").count() == 3 and "스윙보리" not in card1 and "from. 스윙걸" in card1, card1)
 
-    # ---------- 3) 익명 팔뤄 투표 (UI) ----------
-    page.goto(BASE + "/", wait_until="networkidle")
-    page.wait_for_timeout(350)
-    page.click("label[for=checkAnon]")
-    page.click("label[for=roleFollower]")
-    page.fill("#targetName", "피쉬테일")
-    page.fill("#message", "완벽한 스텝! 올해의 팔뤄 🌹")
-    page.click("#submitBtn")
-    page.wait_for_selector("#donePanel:not([hidden])", timeout=8000)
-    page.wait_for_timeout(150)
-    check("익명 투표 완료: 보낸 사람 = 익명", page.inner_text("#doneVoter") == "익명")
-    check("익명 투표 완료: 구분 = 🌹 팔뤄", "팔뤄" in page.inner_text("#doneRole") and "badge-follower" in page.get_attribute("#doneRole", "class"))
+    # ---------- 3) 익명 팔뤄 투표 (UI · 새 브라우저 컨텍스트 = 새 사람) ----------
+    ctx2, page2, errors2 = new_page(browser, 390, 844, 2)
+    page2.goto(BASE + "/", wait_until="networkidle")
+    page2.wait_for_timeout(350)
+    check("새 브라우저(새 사람): 투표 전에는 투표 폼이 보이고 잠금 카드는 숨김", page2.locator("#voteSection").is_visible() and page2.locator("#alreadyVotedPanel").is_hidden())
+    page2.click("label[for=checkAnon]")
+    page2.click("label[for=roleFollower]")
+    page2.fill("#targetName", "피쉬테일")
+    page2.fill("#message", "완벽한 스텝! 올해의 팔뤄 🌹")
+    page2.click("#submitBtn")
+    page2.wait_for_selector("#donePanel:not([hidden])", timeout=8000)
+    page2.wait_for_timeout(150)
+    check("익명 투표 완료: 보낸 사람 = 익명", page2.inner_text("#doneVoter") == "익명")
+    check("익명 투표 완료: 구분 = 🌹 팔뤄", "팔뤄" in page2.inner_text("#doneRole") and "badge-follower" in page2.get_attribute("#doneRole", "class"))
+    page2.reload(wait_until="networkidle")
+    page2.wait_for_selector("#alreadyVotedPanel:not([hidden])", timeout=8000)
+    check(
+        "익명 투표 후 새로고침에도 '이미 소중한 한 표를 보내셨어요!' 잠금 (익명도 1인 1표)",
+        page2.locator("#alreadyVotedPanel").is_visible() and page2.locator("#voteSection").is_hidden()
+        and "이미 소중한 한 표를 보내셨어요!" in page2.inner_text("#alreadyVotedPanel"),
+    )
+    repost = page2.evaluate("""async () => {
+      const res = await fetch('/api/votes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ isAnonymous: true, targetRole: 'follower', targetName: '피쉬테일', message: '또?' }) });
+      const data = await res.json();
+      return { status: res.status, code: data.code };
+    }""")
+    check("같은 브라우저(쿠키 av_voted)에서 재투표 API → 409 already_voted", repost == {"status": 409, "code": "already_voted"}, repost)
     code, data = api("GET", "/api/results")
     m0 = data["messages"][0]
     check(
@@ -266,6 +343,8 @@ def run_live(browser):
         and m0["targetRole"] == "follower",
         (data["totals"], m0),
     )
+    check("익명 투표 페이지 콘솔 오류 없음", len(errors2) == 0, errors2)
+    ctx2.close()
 
     # ---------- 4) 대량 표 추가 (API) — 정규화/공백/대소문자/익명/빈 메시지 ----------
     extra = [
@@ -283,31 +362,87 @@ def run_live(browser):
             check("표 추가 실패: " + json.dumps(v, ensure_ascii=False), False, (code, res))
     code, data = api("GET", "/api/results")
     check("추가 후 합계 9 / 6 / 3 / 8", data["totals"] == {"total": 9, "leader": 6, "follower": 3, "messages": 8}, data["totals"])
+    lrank = [(e["nameMasked"], e["count"]) for e in data["rankings"]["leader"]]
+    frank = [(e["nameMasked"], e["count"]) for e in data["rankings"]["follower"]]
     check(
-        "공백·대소문자 정규화 집계 — 공개 응답은 첫 글자+모자이크 (스●●● 3, 피●●● 2, 린●●● 2, 재●●● 1, 부●●● 1)",
-        [(e["nameMasked"], e["count"]) for e in data["rankings"]["all"]]
-        == [("스●●●", 3), ("피●●●", 2), ("린●●●", 2), ("재●●●", 1), ("부●●●", 1)],
-        [(e.get("nameMasked"), e["count"]) for e in data["rankings"]["all"]],
+        "공개 랭킹은 리더·팔뤄로 분리 집계 (섞인 all 없음) — 리더 [스●●● 3, 린●●● 2, 재●●● 1] · 팔뤄 [피●●● 2, 부●●● 1]",
+        "all" not in data["rankings"]
+        and lrank == [("스●●●", 3), ("린●●●", 2), ("재●●●", 1)]
+        and frank == [("피●●●", 2), ("부●●●", 1)],
+        (list(data["rankings"].keys()), lrank, frank),
     )
 
-    # ---------- 5) 결과 페이지 모바일: 탭 · 후보 필터 · 자동 갱신 ----------
+    # ---------- 5) 결과 페이지 모바일: 분리 랭킹 · 탭 · 후보 필터 · 자동 갱신 ----------
+    LB = '.ranking-block[data-role="leader"]'
+    FB = '.ranking-block[data-role="follower"]'
     page.goto(BASE + "/results", wait_until="networkidle")
     page.wait_for_selector(".podium-card")
     page.wait_for_timeout(350)
 
     check("모바일 결과 KPI 9 / 6 / 3 / 8", [page.inner_text(s) for s in ("#kpiTotal", "#kpiLeader", "#kpiFollower", "#kpiMessages")] == ["9", "6", "3", "8"])
-    check("포디움 3명", page.locator(".podium-card").count() == 3)
-    p1, p2, p3 = page.locator(".podium-1").inner_text(), page.locator(".podium-2").inner_text(), page.locator(".podium-3").inner_text()
-    check("1위 스(모자이크 3칸) 🥇 · 3표 · 33.3%", page.inner_text(".podium-1 .name-first") == "스" and page.locator(".podium-1 .name-mosaic i").count() == 3 and "스윙보리" not in p1 and "🥇" in p1 and "1위" in p1 and "3표" in p1 and "33.3%" in p1 and "리더" in p1, p1.replace("\n", " "))
-    check("2위 피(모자이크 3칸) 🥈 · 2표 · 22.2% (동률이어도 포디움 표기는 2위)", page.inner_text(".podium-2 .name-first") == "피" and page.locator(".podium-2 .name-mosaic i").count() == 3 and "피쉬테일" not in p2 and "🥈" in p2 and "2위" in p2 and "2표" in p2 and "22.2%" in p2 and "팔뤄" in p2, p2.replace("\n", " "))
-    check("3위 린(모자이크 3칸) 🥉 · 2표 · 22.2% ('린디 루나' 공백 표기 합산)", page.inner_text(".podium-3 .name-first") == "린" and page.locator(".podium-3 .name-mosaic i").count() == 3 and "린디루나" not in p3 and "🥉" in p3 and "3위" in p3 and "2표" in p3 and "22.2%" in p3, p3.replace("\n", " "))
+    lb = page.locator(LB)
+    fb = page.locator(FB)
+    check(
+        "전체 탭: 리더·팔뤄 랭킹이 두 개의 독립 섹션으로 분리 (모바일은 위·아래)",
+        lb.is_visible() and fb.is_visible()
+        and "최애 리더 TOP 3" in page.inner_text("#leaderTitle") and "최애 팔뤄 TOP 3" in page.inner_text("#followerTitle")
+        and lb.bounding_box()["y"] + lb.bounding_box()["height"] <= fb.bounding_box()["y"] + 1
+        and page.inner_text("#rankingScopeText") == "리더 6표 · 팔뤄 3표 각각의 득표 기준",
+        page.inner_text("#rankingScopeText"),
+    )
+    check(
+        "섹션별 기준 표시 — '리더 총 6표 기준 · 3명' / '팔뤄 총 3표 기준 · 2명'",
+        page.inner_text("#leaderScope") == "리더 총 6표 기준 · 3명" and page.inner_text("#followerScope") == "팔뤄 총 3표 기준 · 2명",
+        (page.inner_text("#leaderScope"), page.inner_text("#followerScope")),
+    )
+    check("리더 포디움 3명 · 팔뤄 포디움 2명 (섞이지 않음)", lb.locator(".podium-card").count() == 3 and fb.locator(".podium-card").count() == 2 and fb.locator(".podium-3").count() == 0)
 
-    # 모바일(390px)에서도 3열 계단형 시상식대: 왼쪽 2위 · 가운데 1위 · 오른쪽 3위, 단상 높이 1>2>3
-    mb1, mb2, mb3 = page.locator(".podium-1").bounding_box(), page.locator(".podium-2").bounding_box(), page.locator(".podium-3").bounding_box()
-    ped1, ped2, ped3 = page.locator(".podium-1 .podium-pedestal").bounding_box(), page.locator(".podium-2 .podium-pedestal").bounding_box(), page.locator(".podium-3 .podium-pedestal").bounding_box()
-    check("모바일 시상식대 가로 배치: 2위 왼쪽 · 1위 가운데 · 3위 오른쪽 (3열 나란히)", mb2["x"] < mb1["x"] < mb3["x"] and abs((mb1["y"] + mb1["height"]) - (mb3["y"] + mb3["height"])) <= 2, (mb2, mb1, mb3))
-    check("모바일 단상 높이 계단: 1위 > 2위 > 3위", ped1["height"] > ped2["height"] > ped3["height"], (ped1, ped2, ped3))
-    check("모바일 시상식대 카드 높이 계단: 1위 > 2위 > 3위", mb1["height"] > mb2["height"] > mb3["height"], (mb1, mb2, mb3))
+    lp1, lp2, lp3 = lb.locator(".podium-1"), lb.locator(".podium-2"), lb.locator(".podium-3")
+    p1, p2, p3 = lp1.inner_text(), lp2.inner_text(), lp3.inner_text()
+    check(
+        "리더 1위 스(모자이크 3칸) 🥇 · 3표 · 50% (리더 6표 기준 · 전체 9표 기준 아님)",
+        lp1.locator(".name-first").inner_text() == "스" and lp1.locator(".name-mosaic i").count() == 3
+        and "스윙보리" not in p1 and "🥇" in p1 and "1위" in p1 and "3표" in p1 and "50%" in p1 and "리더" in p1,
+        p1.replace("\n", " "),
+    )
+    check(
+        "리더 2위 린(모자이크 3칸) 🥈 · 2표 · 33.3% ('린디 루나' 공백 표기 합산)",
+        lp2.locator(".name-first").inner_text() == "린" and lp2.locator(".name-mosaic i").count() == 3
+        and "린디루나" not in p2 and "🥈" in p2 and "2위" in p2 and "2표" in p2 and "33.3%" in p2,
+        p2.replace("\n", " "),
+    )
+    check(
+        "리더 3위 재(모자이크 3칸) 🥉 · 1표 · 16.7%",
+        lp3.locator(".name-first").inner_text() == "재" and lp3.locator(".name-mosaic i").count() == 3
+        and "재즈핸즈" not in p3 and "🥉" in p3 and "3위" in p3 and "1표" in p3 and "16.7%" in p3,
+        p3.replace("\n", " "),
+    )
+
+    fp1, fp2 = fb.locator(".podium-1"), fb.locator(".podium-2")
+    f1, f2 = fp1.inner_text(), fp2.inner_text()
+    check(
+        "팔뤄 1위 피(모자이크 3칸) 🥇 · 2표 · 66.7% (팔뤄 3표 기준)",
+        fp1.locator(".name-first").inner_text() == "피" and fp1.locator(".name-mosaic i").count() == 3
+        and "피쉬테일" not in f1 and "🥇" in f1 and "1위" in f1 and "2표" in f1 and "66.7%" in f1 and "팔뤄" in f1,
+        f1.replace("\n", " "),
+    )
+    check(
+        "팔뤄 2위 부(모자이크 3칸) 🥈 · 1표 · 33.3%",
+        fp2.locator(".name-first").inner_text() == "부" and fp2.locator(".name-mosaic i").count() == 3
+        and "부기우기" not in f2 and "🥈" in f2 and "2위" in f2 and "1표" in f2 and "33.3%" in f2,
+        f2.replace("\n", " "),
+    )
+
+    # 모바일(390px)에서도 각 시상식대는 3열 계단형: 왼쪽 2위 · 가운데 1위 · 오른쪽 3위, 단상 높이 1>2>3
+    mb1, mb2, mb3 = lp1.bounding_box(), lp2.bounding_box(), lp3.bounding_box()
+    ped1, ped2, ped3 = lp1.locator(".podium-pedestal").bounding_box(), lp2.locator(".podium-pedestal").bounding_box(), lp3.locator(".podium-pedestal").bounding_box()
+    check("모바일 리더 시상식대 가로 배치: 2위 왼쪽 · 1위 가운데 · 3위 오른쪽 (3열 나란히)", mb2["x"] < mb1["x"] < mb3["x"] and abs((mb1["y"] + mb1["height"]) - (mb3["y"] + mb3["height"])) <= 2, (mb2, mb1, mb3))
+    check("모바일 리더 단상 높이 계단: 1위 > 2위 > 3위", ped1["height"] > ped2["height"] > ped3["height"], (ped1, ped2, ped3))
+    check("모바일 리더 카드 높이 계단: 1위 > 2위 > 3위", mb1["height"] > mb2["height"] > mb3["height"], (mb1, mb2, mb3))
+    fb1, fb2 = fp1.bounding_box(), fp2.bounding_box()
+    fped1, fped2 = fp1.locator(".podium-pedestal").bounding_box(), fp2.locator(".podium-pedestal").bounding_box()
+    check("모바일 팔뤄 시상식대 가로 배치: 2위 왼쪽 · 1위 오른쪽", fb2["x"] < fb1["x"] and abs((fb1["y"] + fb1["height"]) - (fb2["y"] + fb2["height"])) <= 2, (fb2, fb1))
+    check("모바일 팔뤄 단상·카드 높이 계단: 1위 > 2위", fped1["height"] > fped2["height"] and fb1["height"] > fb2["height"], (fped1, fped2, fb1, fb2))
     check("모바일 결과 페이지 가로 넘침 없음 (390)", page.evaluate("document.documentElement.scrollWidth") == 390, page.evaluate("document.documentElement.scrollWidth"))
     overflow = page.evaluate("""() => {
       const out = [];
@@ -320,20 +455,24 @@ def run_live(browser):
       });
       return out;
     }""")
-    check("모바일 시상식대 내부 요소가 카드 밖으로 넘치지 않음", len(overflow) == 0, overflow)
-    check("전체 순위 5개 후보", page.locator(".rank-row-btn").count() == 5)
-    ranks = [t.strip() for t in page.locator(".rank-no").all_inner_texts()]
-    check("전체 순위 번호(동률 공동순위) = 1,2,2,4,4", ranks == ["1", "2", "2", "4", "4"], ranks)
-    check("전체 순위 막대/비율 표시", page.locator(".rank-bar-fill").count() == 5 and page.locator(".rank-pct").first.text_content() == "33.3%" and page.locator(".rank-count").first.text_content() == "3표")
-    check("한 마디 피드 8건", page.locator(".message-card").count() == 8 and page.inner_text("#messageCountChip") == "8")
+    check("모바일 시상식대 내부 요소가 카드 밖으로 넘치지 않음 (리더·팔뤄 모두)", len(overflow) == 0, overflow)
+    lrows = lb.locator(".rank-row-btn")
+    frows = fb.locator(".rank-row-btn")
+    check("전체 순위 분리 — 리더 3명 · 팔뤄 2명", lrows.count() == 3 and frows.count() == 2)
+    lranks = [t.strip() for t in lb.locator(".rank-no").all_inner_texts()]
+    franks = [t.strip() for t in fb.locator(".rank-no").all_inner_texts()]
+    check("순위 번호 — 리더 1,2,3 · 팔뤄 1,2", lranks == ["1", "2", "3"] and franks == ["1", "2"], (lranks, franks))
+    check("리더 순위 막대/비율 — 1위 3표 · 50%", lb.locator(".rank-bar-fill").count() == 3 and lrows.first.locator(".rank-pct").text_content() == "50%" and lrows.first.locator(".rank-count").text_content() == "3표")
+    check("팔뤄 순위 막대/비율 — 1위 2표 · 66.7% (팔뤄 기준)", fb.locator(".rank-bar-fill.follower").count() == 2 and frows.first.locator(".rank-pct").text_content() == "66.7%" and frows.first.locator(".rank-count").text_content() == "2표")
+    check("한 마디 피드 8건 (전체 탭 = 모든 한 마디 최신순)", page.locator(".message-card").count() == 8 and page.inner_text("#messageCountChip") == "8")
     first_msg = " ".join(page.locator(".message-card").first.inner_text().split())
     check("피드 최신순: 첫 카드는 방금 온 익명 한 마디 (To. 피 + 모자이크)", "To. 피" in first_msg and "피쉬테일" not in first_msg and "from. 익명" in first_msg and "당신의 스텝은" in first_msg, first_msg)
     check("피드에 from. 익명 표기", "from. 익명" in first_msg)
 
     # 후보 클릭 → 그 사람에게 온 한 마디만
-    page.click(".podium-1")
+    page.click(LB + " .podium-1")
     page.wait_for_timeout(200)
-    check("포디움 후보 클릭 → 필터 바 표시 (모자이크 닉네임)", page.locator("#messageFilterBar").is_visible() and "스●●●에게 온 한 마디만 보는 중" in page.inner_text("#messageFilterBar"), page.inner_text("#messageFilterBar"))
+    check("리더 1위 후보 클릭 → 필터 바 표시 (모자이크 닉네임)", page.locator("#messageFilterBar").is_visible() and "스●●●에게 온 한 마디만 보는 중" in page.inner_text("#messageFilterBar"), page.inner_text("#messageFilterBar"))
     fed = [" ".join(t.split()) for t in page.locator(".message-card").all_inner_texts()]
     check(
         "스(스윙보리) 필터: 3건, '스윙 보리' 표기 메시지도 합쳐서 노출 · 실명 없음",
@@ -341,7 +480,7 @@ def run_live(browser):
         fed,
     )
     check("필터된 메시지도 받는 사람 모자이크 3칸", page.locator(".message-card .message-target .name-mosaic i").count() == 9)
-    check("선택된 후보 카드 강조", page.locator(".podium-1.is-selected").count() == 1 and page.get_attribute(".podium-1", "aria-pressed") == "true")
+    check("선택된 후보 카드 강조", page.locator(LB + " .podium-1.is-selected").count() == 1 and page.get_attribute(LB + " .podium-1", "aria-pressed") == "true")
     # 전체 페이지 스크린샷에서 sticky 탭 바가 중간에 겹쳐 보이지 않도록 캡처 동안만 static 처리
     page.add_style_tag(content=".tabs-row{position:static !important}")
     page.evaluate("window.scrollTo(0, 0)")
@@ -351,12 +490,14 @@ def run_live(browser):
     page.wait_for_timeout(150)
     check("필터 해제 → 8건 복귀", page.locator(".message-card").count() == 8 and page.locator("#messageFilterBar").is_hidden())
 
-    # 탭 전환
+    # 탭 전환 — 리더만 / 팔뤄만
     page.click("#tabLeader")
     page.wait_for_timeout(150)
-    check("리더 탭: 포디움 첫 글자 [스, 린, 재] + 각 3칸 모자이크", page.locator(".podium-name .name-first").all_inner_texts() == ["스", "린", "재"] and page.locator(".podium-name .name-mosaic i").count() == 9 and "스윙보리" not in page.inner_text("#podium") and "린디루나" not in page.inner_text("#podium") and "재즈핸즈" not in page.inner_text("#podium"), page.locator(".podium-name .name-first").all_inner_texts())
-    check("리더 탭: 순위 3개 · KPI는 전체 합계 유지", page.locator(".rank-row-btn").count() == 3 and page.inner_text("#kpiTotal") == "9")
-    page.locator(".rank-row-btn").nth(1).click()  # 리더 2위 = 린디루나 (모자이크)
+    check("리더 탭: 팔뤄 섹션 숨김 · 리더 섹션만 (단일 컬럼)", page.locator("#leaderBlock").is_visible() and page.locator("#followerBlock").is_hidden() and page.locator("#rankingGrid.is-single").count() == 1)
+    check("리더 탭: 포디움 첫 글자 [스, 린, 재] + 각 3칸 모자이크", page.locator("#leaderPodium .podium-name .name-first").all_inner_texts() == ["스", "린", "재"] and page.locator("#leaderPodium .podium-name .name-mosaic i").count() == 9 and "스윙보리" not in page.inner_text("#leaderPodium") and "린디루나" not in page.inner_text("#leaderPodium") and "재즈핸즈" not in page.inner_text("#leaderPodium"), page.locator("#leaderPodium .podium-name .name-first").all_inner_texts())
+    check("리더 탭: 순위 3개 · KPI는 전체 합계 유지", page.locator("#leaderRankList .rank-row-btn").count() == 3 and page.inner_text("#kpiTotal") == "9" and page.inner_text("#rankingScopeText") == "리더 6표 기준")
+    check("리더 탭: 한 마디 피드는 리더에게 온 5건만", page.locator(".message-card").count() == 5 and page.inner_text("#messageCountChip") == "5", page.locator(".message-card").count())
+    page.locator("#leaderRankList .rank-row-btn").nth(1).click()  # 리더 2위 = 린디루나 (모자이크)
     page.wait_for_timeout(150)
     fed = [" ".join(t.split()) for t in page.locator(".message-card").all_inner_texts()]
     check("리더 탭에서 린(린디루나) 클릭 → 한 마디 2건 · 모자이크 유지", len(fed) == 2 and all("To. 린" in t and "린디루나" not in t for t in fed) and any("같이 춤춰요" in t for t in fed) and any("올해의 리더" in t for t in fed), fed)
@@ -364,16 +505,17 @@ def run_live(browser):
 
     page.click("#tabFollower")
     page.wait_for_timeout(150)
-    fnames = page.locator(".podium-name .name-first").all_inner_texts()
-    ftext = page.inner_text("#podium")
-    check("팔뤄 탭: 포디움 첫 글자 [피, 부] · 2명 · 모자이크", fnames == ["피", "부"] and page.locator(".podium-name .name-mosaic i").count() == 6 and "2표" in ftext and "66.7%" in ftext and "1표" in ftext and "피쉬테일" not in ftext and "부기우기" not in ftext, (fnames, ftext.replace("\n", " ")))
-    check("팔뤄 탭: 메시지는 전체 한 마디 피드(8건)", page.locator(".message-card").count() == 8)
+    check("팔뤄 탭: 리더 섹션 숨김 · 팔뤄 섹션만", page.locator("#followerBlock").is_visible() and page.locator("#leaderBlock").is_hidden() and page.inner_text("#rankingScopeText") == "팔뤄 3표 기준")
+    fnames = page.locator("#followerPodium .podium-name .name-first").all_inner_texts()
+    ftext = page.inner_text("#followerPodium")
+    check("팔뤄 탭: 포디움 첫 글자 [피, 부] · 2명 · 모자이크 · 66.7% / 33.3% (팔뤄 3표 기준)", fnames == ["피", "부"] and page.locator("#followerPodium .podium-name .name-mosaic i").count() == 6 and "2표" in ftext and "66.7%" in ftext and "1표" in ftext and "33.3%" in ftext and "피쉬테일" not in ftext and "부기우기" not in ftext, (fnames, ftext.replace("\n", " ")))
+    check("팔뤄 탭: 한 마디 피드는 팔뤄에게 온 3건만", page.locator(".message-card").count() == 3 and page.inner_text("#messageCountChip") == "3", page.locator(".message-card").count())
 
     # 탭 키보드 접근성(aria-selected)
     check("탭 aria-selected 동기화", page.get_attribute("#tabFollower", "aria-selected") == "true" and page.get_attribute("#tabAll", "aria-selected") == "false")
     page.click("#tabAll")
     page.wait_for_timeout(150)
-
+    check("전체 탭 복귀: 두 섹션 다시 나란히 · 메시지 8건", page.locator("#leaderBlock").is_visible() and page.locator("#followerBlock").is_visible() and page.locator(".message-card").count() == 8)
     # 10초 자동 갱신 토글 (기본 ON · localStorage 유지)
     check("자동 갱신 토글 기본 ON", page.is_checked("#autoRefreshToggle"))
     page.click("label[for=autoRefreshToggle]")
@@ -409,7 +551,7 @@ def run_live(browser):
 
     # 풍성한 미리보기를 위해 팔뤄 표 3개 더 추가 → 총 13 / 리더 7 / 팔뤄 6 / 한 마디 12
     more = [
-        {"voterName": "스윙걸", "isAnonymous": False, "targetRole": "follower", "targetName": "피쉬테일", "message": "파트너로서 최고! 내년에도 함께 스윙아웃 해요 💃"},
+        {"voterName": "스윙체리", "isAnonymous": False, "targetRole": "follower", "targetName": "피쉬테일", "message": "파트너로서 최고! 내년에도 함께 스윙아웃 해요 💃"},
         {"voterName": "익명", "isAnonymous": True, "targetRole": "follower", "targetName": "부기우기", "message": "첫 수업에서 긴장한 저를 편하게 해 줘서 고마워요 🌹"},
         {"voterName": "체리홉", "isAnonymous": False, "targetRole": "follower", "targetName": "로즈스텝", "message": "같이 추면 시간 가는 줄 몰라요. 내년에도 부탁해요!"},
     ]
@@ -442,9 +584,18 @@ def run_live(browser):
     leaked_api = [n for n in ("스윙보리", "스윙 보리", "피쉬테일", "피쉬 테일", "린디루나", "린디 루나", "재즈핸즈", "부기우기", "로즈스텝") if n in raw_api]
     check("GET /api/results 원문 응답에 최애 실명 미노출", len(leaked_api) == 0, leaked_api)
     code, res_json = api("GET", "/api/results")
-    top1 = res_json["rankings"]["all"][0]
+    top1 = res_json["rankings"]["leader"][0]
     check("공개 API 후보 키는 익명 해시 · nameMasked 필드", top1["key"].startswith("c") and "name" not in top1 and top1["nameMasked"] == "스●●●" and top1["nameFirst"] == "스" and top1["nameMaskCount"] == 3, top1)
-    check("결과 페이지 1위·2위·3위 표시 (첫 글자)", [t for t in page.locator(".podium-name .name-first").all_inner_texts()] == ["스", "피", "린"] and [page.locator(f".podium-{i} .name-mosaic i").count() for i in (1, 2, 3)] == [3, 3, 3], page.locator(".podium-name .name-first").all_inner_texts())
+    check(
+        "결과 페이지 리더 1~3위 [스, 린, 재] · 팔뤄 1~3위 [피, 부, 로] (첫 글자 + 모자이크) · 각자 기준 비율",
+        page.locator("#leaderPodium .podium-name .name-first").all_inner_texts() == ["스", "린", "재"]
+        and page.locator("#followerPodium .podium-name .name-first").all_inner_texts() == ["피", "부", "로"]
+        and [page.locator(f"#leaderPodium .podium-{i} .name-mosaic i").count() for i in (1, 2, 3)] == [3, 3, 3]
+        and [page.locator(f"#followerPodium .podium-{i} .name-mosaic i").count() for i in (1, 2, 3)] == [3, 3, 3]
+        and page.locator("#leaderPodium .podium-1 .podium-share").inner_text() == "57.1%"
+        and page.locator("#followerPodium .podium-1 .podium-share").inner_text() == "50%",
+        (page.locator("#leaderPodium .podium-name .name-first").all_inner_texts(), page.locator("#followerPodium .podium-name .name-first").all_inner_texts()),
+    )
     check("모바일 결과 페이지 콘솔 오류 없음", len(errors) == 0, errors)
     ctx.close()
 
@@ -455,15 +606,29 @@ def run_live(browser):
     page.wait_for_timeout(700)
     check("데스크톱 KPI 13 / 7 / 6 / 12", [page.inner_text(s) for s in ("#kpiTotal", "#kpiLeader", "#kpiFollower", "#kpiMessages")] == ["13", "7", "6", "12"])
     check("데스크톱 가로 넘침 없음 (1280)", page.evaluate("document.documentElement.scrollWidth") == 1280)
-    b1 = page.locator(".podium-1").bounding_box()
-    b2 = page.locator(".podium-2").bounding_box()
-    b3 = page.locator(".podium-3").bounding_box()
-    check("포디움 시각 배치: 2위 왼쪽 · 1위 가운데 · 3위 오른쪽", b2["x"] < b1["x"] < b3["x"], (b2, b1, b3))
-    dp1, dp2, dp3 = page.locator(".podium-1 .podium-pedestal").bounding_box(), page.locator(".podium-2 .podium-pedestal").bounding_box(), page.locator(".podium-3 .podium-pedestal").bounding_box()
-    check("데스크톱 단상 높이 계단: 1위 > 2위 > 3위", dp1["height"] > dp2["height"] > dp3["height"], (dp1, dp2, dp3))
-    check("1위 카드 > 2위 카드 > 3위 카드 (높이 계단)", b1["height"] > b2["height"] > b3["height"], (b1, b2, b3))
-    check("단상 바닥선 정렬 (3열 나란히 한 무대)", abs((b1["y"] + b1["height"]) - (b2["y"] + b2["height"])) <= 2 and abs((b1["y"] + b1["height"]) - (b3["y"] + b3["height"])) <= 2, (b1["y"] + b1["height"], b2["y"] + b2["height"], b3["y"] + b3["height"]))
-    check("첫 화면(1280×800)에 포디움 보임", b1["y"] + b1["height"] <= 800, (b1["y"], b1["height"]))
+    LB = '.ranking-block[data-role="leader"]'
+    FB = '.ranking-block[data-role="follower"]'
+    lb = page.locator(LB)
+    fb = page.locator(FB)
+    lbb, fbb = lb.bounding_box(), fb.bounding_box()
+    check("데스크톱: 리더·팔뤄 두 섹션이 2열 나란히 (같은 높이에서 시작 · 리더 왼쪽 / 팔뤄 오른쪽)", abs(lbb["y"] - fbb["y"]) <= 2 and lbb["x"] + lbb["width"] <= fbb["x"] + 1, (lbb, fbb))
+    for label, block in (("리더", lb), ("팔뤄", fb)):
+        b1 = block.locator(".podium-1").bounding_box()
+        b2 = block.locator(".podium-2").bounding_box()
+        b3 = block.locator(".podium-3").bounding_box()
+        check(f"데스크톱 {label} 시상식대 시각 배치: 2위 왼쪽 · 1위 가운데 · 3위 오른쪽", b2["x"] < b1["x"] < b3["x"], (b2, b1, b3))
+        dp1, dp2, dp3 = block.locator(".podium-1 .podium-pedestal").bounding_box(), block.locator(".podium-2 .podium-pedestal").bounding_box(), block.locator(".podium-3 .podium-pedestal").bounding_box()
+        check(f"데스크톱 {label} 단상 높이 계단: 1위 > 2위 > 3위", dp1["height"] > dp2["height"] > dp3["height"], (dp1, dp2, dp3))
+        check(f"데스크톱 {label} 1위 카드 > 2위 카드 > 3위 카드 (높이 계단)", b1["height"] > b2["height"] > b3["height"], (b1, b2, b3))
+        check(f"데스크톱 {label} 단상 바닥선 정렬 (3열 나란히 한 무대)", abs((b1["y"] + b1["height"]) - (b2["y"] + b2["height"])) <= 2 and abs((b1["y"] + b1["height"]) - (b3["y"] + b3["height"])) <= 2, (b1["y"] + b1["height"], b2["y"] + b2["height"], b3["y"] + b3["height"]))
+    lb1 = lb.locator(".podium-1").bounding_box()
+    fb1 = fb.locator(".podium-1").bounding_box()
+    check("첫 화면(1280×800)에 리더·팔뤄 시상식대 동시 노출 (스크롤 없이)", lb1["y"] + lb1["height"] <= 800 and fb1["y"] + fb1["height"] <= 800, (lb1["y"] + lb1["height"], fb1["y"] + fb1["height"]))
+    check(
+        "데스크톱 비율은 각자 총 표 기준 — 리더 1위 57.1% (4/7) · 팔뤄 1위 50% (3/6)",
+        lb.locator(".podium-1 .podium-share").inner_text() == "57.1%" and fb.locator(".podium-1 .podium-share").inner_text() == "50%",
+        (lb.locator(".podium-1 .podium-share").inner_text(), fb.locator(".podium-1 .podium-share").inner_text()),
+    )
     check("데스크톱 결과 헤더 — SWING FRIENDS 로고 · Goodbye 스크립트 · 스프 어워드 · 메타 배지", page.get_attribute(".results-header .poster-logo", "alt") == "SWING FRIENDS" and "Goodbye" in " ".join(page.inner_text(".results-header .poster-script").split()) and page.inner_text("#eventTitle") == "스프 어워드" and page.inner_text("#eventSubtitle") == "최애 리더 · 팔뤄 투표" and "21:40 발표" in page.inner_text(".results-header .poster-meta"))
     check("데스크톱 결과 DOM에 실명 미노출", all(n not in page.content() for n in ("스윙보리", "피쉬테일", "린디루나", "재즈핸즈", "부기우기", "로즈스텝")))
     page.screenshot(path=os.path.join(PREVIEWS, "preview-results-desktop.png"), full_page=False)
@@ -472,8 +637,10 @@ def run_live(browser):
     # 리더 탭 데스크톱 스크린샷
     page.click("#tabLeader")
     page.wait_for_timeout(400)
+    check("데스크톱 리더 탭: 팔뤄 섹션 숨김 · 리더 섹션 단독", page.locator("#followerBlock").is_hidden() and page.locator("#leaderBlock").is_visible())
     page.screenshot(path=os.path.join(PREVIEWS, "preview-results-desktop-leader.png"), full_page=False)
     page.click("#tabAll")
+    page.wait_for_timeout(200)
     check("데스크톱 결과 페이지 콘솔 오류 없음", len(errors) == 0, errors)
     ctx.close()
 
@@ -605,14 +772,15 @@ def run_demo(browser):
     check("데모 모드 배지 표시", page.locator("#previewBadge").is_visible() and "미리보기 모드" in page.inner_text("#previewBadge"))
     check("데모 샘플 12표 / 6 / 6 / 11", [page.inner_text(s) for s in ("#kpiTotal", "#kpiLeader", "#kpiFollower", "#kpiMessages")] == ["12", "6", "6", "11"])
     names = page.locator(".podium-name .name-first").all_inner_texts()
-    check("데모 포디움 첫 글자 [스, 피, 린] + 각 3칸 모자이크 (실명 미노출)", names == ["스", "피", "린"] and page.locator(".podium-name .name-mosaic i").count() == 9 and all(n not in page.content() for n in ("스윙보리", "피쉬테일", "린디루나")), names)
+    check("데모: 리더·팔뤄 분리된 두 포디움 [스, 린, 재] / [피, 부, 로] + 각 3칸 모자이크 (실명 미노출)", names == ["스", "린", "재", "피", "부", "로"] and page.locator(".podium-name .name-mosaic i").count() == 18 and all(n not in page.content() for n in ("스윙보리", "피쉬테일", "린디루나")), names)
+    check("데모: 전체 탭은 두 섹션 모두 노출 · 리더 6표 / 팔뤄 6표 기준", page.locator(".ranking-block[data-role=\"leader\"]").is_visible() and page.locator(".ranking-block[data-role=\"follower\"]").is_visible() and page.inner_text("#leaderScope") == "리더 총 6표 기준 · 3명" and page.inner_text("#followerScope") == "팔뤄 총 6표 기준 · 3명")
     page.click("#tabLeader")
     page.wait_for_timeout(150)
-    check("데모 리더 랭킹 첫 글자 [스, 린, 재]", page.locator(".podium-name .name-first").all_inner_texts() == ["스", "린", "재"], page.locator(".podium-name .name-first").all_inner_texts())
-    check("데모에서도 공백 표기 합산 (스윙 보리 → 스 3표, 모자이크 3칸)", "3표" in page.locator(".podium-1").inner_text() and page.inner_text(".podium-1 .name-first") == "스" and page.locator(".podium-1 .name-mosaic i").count() == 3)
+    check("데모 리더 탭: [스, 린, 재] · 팔뤄 섹션 숨김", page.locator("#leaderPodium .podium-name .name-first").all_inner_texts() == ["스", "린", "재"] and page.locator("#followerBlock").is_hidden(), page.locator("#leaderPodium .podium-name .name-first").all_inner_texts())
+    check("데모에서도 공백 표기 합산 (스윙 보리 → 스 3표, 모자이크 3칸 · 리더 6표 기준 50%)", "3표" in page.locator("#leaderPodium .podium-1").inner_text() and "50%" in page.locator("#leaderPodium .podium-1").inner_text() and page.inner_text("#leaderPodium .podium-1 .name-first") == "스" and page.locator("#leaderPodium .podium-1 .name-mosaic i").count() == 3)
     page.click("#tabFollower")
     page.wait_for_timeout(150)
-    check("데모 팔뤄 랭킹 첫 글자 [피, 부, 로]", page.locator(".podium-name .name-first").all_inner_texts() == ["피", "부", "로"], page.locator(".podium-name .name-first").all_inner_texts())
+    check("데모 팔뤄 탭: [피, 부, 로] · 리더 섹션 숨김", page.locator("#followerPodium .podium-name .name-first").all_inner_texts() == ["피", "부", "로"] and page.locator("#leaderBlock").is_hidden(), page.locator("#followerPodium .podium-name .name-first").all_inner_texts())
     page.click("#tabAll")
     page.wait_for_timeout(150)
     page.add_style_tag(content=".tabs-row{position:static !important}")
@@ -631,10 +799,14 @@ def run_demo(browser):
     page.click("#submitBtn")
     page.wait_for_selector("#donePanel:not([hidden])", timeout=6000)
     check("데모 모드 투표 완료 화면", page.inner_text("#doneVoter") == "데모테스터" and page.inner_text("#doneTarget") == "스윙보리")
+    page.reload(wait_until="networkidle")
+    page.wait_for_selector("#alreadyVotedPanel:not([hidden])", timeout=6000)
+    check("데모: 제출 후 새로고침 → '이미 소중한 한 표를 보내셨어요!' 잠금 카드", page.locator("#alreadyVotedPanel").is_visible() and page.locator("#voteSection").is_hidden() and "이미 소중한 한 표를 보내셨어요!" in page.inner_text("#alreadyVotedPanel"))
     page.goto(DEMO_BASE + "/results.html", wait_until="networkidle")
     page.wait_for_selector(".podium-card")
     page.wait_for_timeout(300)
-    check("데모 투표가 결과에 반영 (13표 · 1위 스 4표)", page.inner_text("#kpiTotal") == "13" and "4표" in page.locator(".podium-1").inner_text() and page.inner_text(".podium-1 .name-first") == "스" and "스윙보리" not in page.content())
+    check("데모 투표가 결과에 반영 (13표 · 리더 1위 스 4표 · 7표 기준 57.1%)", page.inner_text("#kpiTotal") == "13" and "4표" in page.locator("#leaderPodium .podium-1").inner_text() and "57.1%" in page.locator("#leaderPodium .podium-1").inner_text() and page.inner_text("#leaderPodium .podium-1 .name-first") == "스" and "스윙보리" not in page.content())
+    check("데모 결과: 팔뤄 포디움은 그대로 피 3표 · 50%", "3표" in page.locator("#followerPodium .podium-1").inner_text() and "50%" in page.locator("#followerPodium .podium-1").inner_text())
 
     # 데모 관리자: 아무 비밀번호나 통과
     page.goto(DEMO_BASE + "/admin.html", wait_until="networkidle")
