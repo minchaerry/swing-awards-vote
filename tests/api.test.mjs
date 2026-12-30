@@ -990,6 +990,231 @@ async function main() {
     assert.equal(voteBoss.canonicalName, 'BOSS');
   });
 
+  console.log('\n[8] 관리자 전용 투표 직접 추가 (POST /api/admin/votes)');
+
+  const adminAddEnv = {
+    DB: createD1(SCHEMA_PATH),
+    ADMIN_PASSWORD: 'test-pass-1234',
+    TOKEN_SECRET: 'unit-test-secret',
+  };
+  const addLogin = await call(loginApi.onRequestPost, 'POST', '/api/admin/login', {
+    env: adminAddEnv,
+    body: { password: 'test-pass-1234' },
+  });
+  const addAdminCookie = cookiePair(addLogin);
+
+  await test('미인증 POST /api/admin/votes → 401 (쿠키 없음/위조 모두 차단 · DB에 저장 안 됨)', async () => {
+    let res = await call(adminVotesApi.onRequestPost, 'POST', '/api/admin/votes', {
+      env: adminAddEnv,
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '스윙보리' },
+    });
+    assert.equal(res.status, 401);
+    assert.equal(res.data.code, 'unauthorized');
+    res = await call(adminVotesApi.onRequestPost, 'POST', '/api/admin/votes', {
+      env: adminAddEnv,
+      cookie: 'av_admin=abc.def',
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '스윙보리' },
+    });
+    assert.equal(res.status, 401);
+    res = await call(adminVotesApi.onRequestPost, 'POST', '/api/admin/votes', {
+      env: adminAddEnv,
+      cookie: 'av_voted=some-token',
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '스윙보리' },
+    });
+    assert.equal(res.status, 401);
+    const admin = await call(adminVotesApi.onRequestGet, 'GET', '/api/admin/votes', {
+      env: adminAddEnv,
+      cookie: addAdminCookie,
+    });
+    assert.equal(admin.data.votes.length, 0); // 미인증 요청은 한 건도 저장되지 않음
+  });
+
+  await test('인증된 관리자: 같은 닉네임·같은 최애로 연속 2회 추가 → 201 · 쿠키(av_voted) 무시 · Set-Cookie 없음', async () => {
+    const first = await call(adminVotesApi.onRequestPost, 'POST', '/api/admin/votes', {
+      env: adminAddEnv,
+      cookie: addAdminCookie,
+      body: {
+        isAnonymous: false,
+        voterName: '중복테스터',
+        targetRole: 'leader',
+        targetName: '스윙보리',
+        message: '첫 표',
+      },
+    });
+    assert.equal(first.status, 201);
+    assert.equal(first.data.ok, true);
+    assert.equal(first.data.vote.voterName, '중복테스터');
+    assert.equal(first.data.vote.isAnonymous, false);
+    assert.equal(first.data.vote.targetRole, 'leader');
+    assert.equal(first.data.vote.roleLabel, '리더');
+    assert.equal(first.data.vote.targetName, '스윙보리');
+    assert.equal(first.data.vote.targetKey, '스윙보리');
+    assert.equal(first.data.vote.message, '첫 표');
+    assert.ok(Number(first.data.vote.id) > 0);
+    assert.ok(first.data.vote.createdAt);
+    assert.equal(first.headers.get('set-cookie'), null, '관리자 추가는 av_voted 쿠키를 발급하면 안 됨');
+
+    // 이미 av_voted 쿠키가 있는 브라우저 상태 + 같은 닉네임으로 한 번 더
+    const second = await call(adminVotesApi.onRequestPost, 'POST', '/api/admin/votes', {
+      env: adminAddEnv,
+      cookie: 'av_voted=already-voted-token; ' + addAdminCookie,
+      body: {
+        isAnonymous: false,
+        voterName: '중복테스터',
+        targetRole: 'leader',
+        targetName: '스윙보리',
+        message: '두 번째 표',
+      },
+    });
+    assert.equal(second.status, 201);
+    assert.ok(Number(second.data.vote.id) > Number(first.data.vote.id));
+    assert.equal(second.headers.get('set-cookie'), null);
+
+    const admin = await call(adminVotesApi.onRequestGet, 'GET', '/api/admin/votes', {
+      env: adminAddEnv,
+      cookie: addAdminCookie,
+    });
+    assert.equal(admin.data.votes.length, 2);
+    assert.equal(admin.data.votes.filter((v) => v.voterName === '중복테스터').length, 2);
+    assert.equal(admin.data.totals.total, 2);
+    assert.equal(admin.data.totals.leader, 2);
+  });
+
+  await test('투표 마감(open:false) 상태에서도 관리자 추가는 201 · 일반 /api/votes는 403', async () => {
+    const close = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env: adminAddEnv,
+      cookie: addAdminCookie,
+      body: { open: false },
+    });
+    assert.equal(close.status, 200);
+    assert.equal(close.data.settings.open, false);
+
+    const regular = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: adminAddEnv,
+      body: { isAnonymous: true, targetRole: 'leader', targetName: '스윙보리' },
+    });
+    assert.equal(regular.status, 403);
+    assert.equal(regular.data.code, 'votes_closed');
+
+    const added = await call(adminVotesApi.onRequestPost, 'POST', '/api/admin/votes', {
+      env: adminAddEnv,
+      cookie: addAdminCookie,
+      body: { isAnonymous: true, targetRole: 'follower', targetName: '피쉬테일', message: '마감 중 추가' },
+    });
+    assert.equal(added.status, 201);
+    assert.equal(added.data.vote.voterName, '익명');
+    assert.equal(added.data.vote.isAnonymous, true);
+    assert.equal(added.data.vote.roleLabel, '팔뤄');
+
+    const reopen = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env: adminAddEnv,
+      cookie: addAdminCookie,
+      body: { open: true },
+    });
+    assert.equal(reopen.status, 200);
+    assert.equal(reopen.data.settings.open, true);
+  });
+
+  await test('관리자 추가 입력 검증: 일반 투표와 같은 규칙(닉네임 필수·길이·역할·최애·한 마디)', async () => {
+    const cases = [
+      [{}, 400, 'voterName'],
+      [{ isAnonymous: false, voterName: '   ', targetRole: 'leader', targetName: '스윙보리' }, 400, 'voterName'],
+      [{ isAnonymous: false, voterName: '가'.repeat(21), targetRole: 'leader', targetName: '스윙보리' }, 400, 'voterName'],
+      [{ isAnonymous: true, targetRole: 'star', targetName: '스윙보리' }, 400, 'targetRole'],
+      [{ isAnonymous: true, targetRole: 'leader', targetName: '   ' }, 400, 'targetName'],
+      [{ isAnonymous: true, targetRole: 'leader', targetName: '가'.repeat(31) }, 400, 'targetName'],
+      [{ isAnonymous: true, targetRole: 'leader', targetName: '스윙보리', message: '가'.repeat(301) }, 400, 'message'],
+      [{ isAnonymous: 'maybe', voterName: '누구', targetRole: 'leader', targetName: '스윙보리' }, 400, 'isAnonymous'],
+    ];
+    for (const [body, status, field] of cases) {
+      const res = await call(adminVotesApi.onRequestPost, 'POST', '/api/admin/votes', {
+        env: adminAddEnv,
+        cookie: addAdminCookie,
+        body,
+      });
+      assert.equal(res.status, status, JSON.stringify(body));
+      assert.equal(res.data.field, field, JSON.stringify(body));
+    }
+    const bad = await call(adminVotesApi.onRequestPost, 'POST', '/api/admin/votes', {
+      env: adminAddEnv,
+      cookie: addAdminCookie,
+      body: '{not-json',
+    });
+    assert.equal(bad.status, 400);
+    const admin = await call(adminVotesApi.onRequestGet, 'GET', '/api/admin/votes', {
+      env: adminAddEnv,
+      cookie: addAdminCookie,
+    });
+    assert.equal(admin.data.votes.length, 3); // 검증 오류는 저장되지 않음
+  });
+
+  await test('추가 직후 /api/results 반영: 모자이크 + 별칭 합산까지 그대로 집계', async () => {
+    const cfg = await call(adminConfigApi.onRequestPut, 'PUT', '/api/admin/config', {
+      env: adminAddEnv,
+      cookie: addAdminCookie,
+      body: { aliases: '스윙보리 = 보리' },
+    });
+    assert.equal(cfg.status, 200);
+    for (const body of [
+      { isAnonymous: true, targetRole: 'leader', targetName: '보리' },
+      { isAnonymous: false, voterName: '대리입력', targetRole: 'leader', targetName: '보리', message: '' },
+    ]) {
+      const res = await call(adminVotesApi.onRequestPost, 'POST', '/api/admin/votes', {
+        env: adminAddEnv,
+        cookie: addAdminCookie,
+        body,
+      });
+      assert.equal(res.status, 201);
+    }
+    const res = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env: adminAddEnv });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.data.totals, { total: 5, leader: 4, follower: 1, messages: 3 });
+    const leader = res.data.rankings.leader;
+    assert.equal(leader.length, 1);
+    assert.equal(leader[0].nameMasked, '스●●●');
+    assert.equal(leader[0].nameFirst, '스');
+    assert.equal(leader[0].nameMaskCount, 3);
+    assert.equal(leader[0].count, 4); // 중복테스터 2표 + 보리 2표 → 별칭으로 스윙보리 4표
+    assert.equal(leader[0].share, 100);
+    assert.equal(leader[0].key, publicKey('스윙보리'));
+    assert.equal(leader[0].name, undefined);
+    assert.equal(res.data.rankings.follower[0].nameMasked, '피●●●');
+    assert.equal(res.data.rankings.follower[0].count, 1);
+    const raw = JSON.stringify(res.data);
+    for (const secret of ['스윙보리', '보리', '피쉬테일', 'aliases']) {
+      assert.ok(!raw.includes(secret), '공개 응답 노출: ' + secret);
+    }
+  });
+
+  await test('일반 POST /api/votes의 중복 차단은 여전히 409 (닉네임 중복 · av_voted 쿠키)', async () => {
+    const dupName = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: adminAddEnv,
+      body: { isAnonymous: false, voterName: '중복테스터', targetRole: 'leader', targetName: '스윙보리' },
+    });
+    assert.equal(dupName.status, 409);
+    assert.equal(dupName.data.code, 'duplicate_voter_name');
+    assert.equal(dupName.data.field, 'voterName');
+
+    const votedCookie = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: adminAddEnv,
+      cookie: 'av_voted=some-token',
+      body: { voterName: '새닉네임', isAnonymous: false, targetRole: 'leader', targetName: '스윙보리' },
+    });
+    assert.equal(votedCookie.status, 409);
+    assert.equal(votedCookie.data.code, 'already_voted');
+
+    // 일반 투표는 여전히 쿠키를 발급하고 새 닉네임 1표를 접수한다
+    const normal = await call(votesApi.onRequestPost, 'POST', '/api/votes', {
+      env: adminAddEnv,
+      body: { voterName: '일반참가자', isAnonymous: false, targetRole: 'follower', targetName: '피쉬테일' },
+    });
+    assert.equal(normal.status, 201);
+    assert.match(normal.headers.get('set-cookie') || '', /^av_voted=/);
+    const resultsRes = await call(resultsApi.onRequestGet, 'GET', '/api/results', { env: adminAddEnv });
+    assert.equal(resultsRes.data.totals.total, 6);
+    assert.equal(resultsRes.data.totals.follower, 2);
+  });
+
   console.log('\n════════════════════════════════════════');
   console.log('API 테스트 결과: ' + passCount + ' 통과 · ' + failures.length + ' 실패');
   if (failures.length > 0) {

@@ -3,7 +3,7 @@
   'use strict';
 
   var A = window.Awards;
-  var state = { data: null, loading: false, saving: false };
+  var state = { data: null, loading: false, saving: false, adding: false };
   var els = {};
 
   function $(id) {
@@ -41,6 +41,18 @@
     els.adminError = $('adminError');
     els.adminRefreshBtn = $('adminRefreshBtn');
     els.csvBtn = $('csvBtn');
+    els.addVoteForm = $('addVoteForm');
+    els.addAnon = $('addAnon');
+    els.addVoterField = $('addVoterField');
+    els.addVoterName = $('addVoterName');
+    els.addRoleToggle = $('addRoleToggle');
+    els.addRoleLeader = $('addRoleLeader');
+    els.addRoleFollower = $('addRoleFollower');
+    els.addTargetName = $('addTargetName');
+    els.addMessage = $('addMessage');
+    els.addVoteError = $('addVoteError');
+    els.addVoteStatus = $('addVoteStatus');
+    els.addVoteSubmit = $('addVoteSubmit');
 
     bindEvents();
 
@@ -117,6 +129,15 @@
       onSaveConfig();
     });
 
+    els.addAnon.addEventListener('change', syncAddAnon);
+    els.addRoleToggle.addEventListener('change', syncAddRole);
+    els.addVoteForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      onAddVote();
+    });
+    syncAddAnon();
+    syncAddRole();
+
     els.adminVoteList.addEventListener('click', function (ev) {
       var target = ev.target;
       var btn = target && target.closest ? target.closest('button.btn-delete') : null;
@@ -156,6 +177,8 @@
     els.loginCard.hidden = false;
     els.dashboard.hidden = true;
     els.logoutBtn.hidden = true;
+    if (els.addVoteError) els.addVoteError.hidden = true;
+    if (els.addVoteStatus) els.addVoteStatus.hidden = true;
   }
 
   function showDashboard() {
@@ -346,6 +369,121 @@
       .then(function () {
         state.saving = false;
         els.configSaveBtn.disabled = false;
+      });
+  }
+
+  // ---------- 관리자 전용: 투표 직접 추가 ----------
+  function syncAddAnon() {
+    var anon = els.addAnon.checked;
+    els.addVoterField.hidden = anon;
+    els.addVoterName.disabled = anon;
+    if (!anon && !els.addVoteForm.contains(document.activeElement)) {
+      // 입력칸이 다시 보일 때만 포커스를 옮긴다 (페이지 첫 로드 시에는 건드리지 않음)
+      if (!els.dashboard.hidden) els.addVoterName.focus();
+    }
+  }
+
+  function syncAddRole() {
+    var leader = els.addRoleLeader.checked;
+    var follower = els.addRoleFollower.checked;
+    els.addRoleLeader.parentNode.classList.toggle('is-selected', leader);
+    els.addRoleFollower.parentNode.classList.toggle('is-selected', follower);
+  }
+
+  function hideAddError() {
+    els.addVoteError.hidden = true;
+    els.addVoteError.textContent = '';
+    els.addVoterName.classList.remove('is-invalid');
+    els.addTargetName.classList.remove('is-invalid');
+    els.addMessage.classList.remove('is-invalid');
+  }
+
+  function showAddError(message, fieldEl) {
+    els.addVoteError.textContent = message || '표를 추가하지 못했어요.';
+    els.addVoteError.hidden = false;
+    if (fieldEl) {
+      if (fieldEl.classList) fieldEl.classList.add('is-invalid');
+      fieldEl.focus();
+    }
+  }
+
+  function onAddVote() {
+    if (state.adding) return;
+    hideAddError();
+    els.addVoteStatus.hidden = true;
+    els.addVoteStatus.textContent = '';
+
+    var isAnonymous = els.addAnon.checked;
+    var voterName = els.addVoterName.value.replace(/\s+/g, ' ').trim();
+    var roleInput = document.querySelector('input[name="addTargetRole"]:checked');
+    var targetRole = roleInput ? roleInput.value : '';
+    var targetName = els.addTargetName.value.replace(/\s+/g, ' ').trim();
+    var message = els.addMessage.value.trim();
+
+    if (!isAnonymous && !voterName) {
+      showAddError('보낸 사람 닉네임을 적어주세요.', els.addVoterName);
+      return;
+    }
+    if (!isAnonymous && Array.from(voterName).length > 20) {
+      showAddError('닉네임은 20자까지 쓸 수 있어요.', els.addVoterName);
+      return;
+    }
+    if (targetRole !== 'leader' && targetRole !== 'follower') {
+      showAddError('최애가 리더인지 팔뤄인지 골라주세요.');
+      return;
+    }
+    if (!targetName) {
+      showAddError('최애 닉네임을 적어주세요.', els.addTargetName);
+      return;
+    }
+    if (Array.from(targetName).length > 30) {
+      showAddError('최애 닉네임은 30자까지 쓸 수 있어요.', els.addTargetName);
+      return;
+    }
+    if (Array.from(message).length > 300) {
+      showAddError('한 마디는 300자까지 쓸 수 있어요.', els.addMessage);
+      return;
+    }
+
+    var payload = { isAnonymous: isAnonymous, targetRole: targetRole, targetName: targetName, message: message };
+    if (!isAnonymous) payload.voterName = voterName;
+
+    state.adding = true;
+    els.addVoteSubmit.disabled = true;
+    var added = false;
+    A.request('POST', '/api/admin/votes', payload)
+      .then(function (res) {
+        added = true;
+        var vote = res.vote || {};
+        // 연속 입력이 편하도록 글자 입력칸만 비운다 (익명 체크·리더/팔뤄 선택은 그대로)
+        els.addVoterName.value = '';
+        els.addTargetName.value = '';
+        els.addMessage.value = '';
+        var who = vote.isAnonymous ? '익명' : vote.voterName || '익명';
+        els.addVoteStatus.textContent =
+          '✓ #' + Number(vote.id) + ' 추가 완료 · ' + who + ' · ' + A.roleEmoji(vote.targetRole) + ' ' + A.roleLabel(vote.targetRole) + ' → ' + (vote.targetName || '');
+        els.addVoteStatus.hidden = false;
+        A.toast('표를 추가했어요. (#' + Number(vote.id) + ')');
+        return A.request('GET', '/api/admin/votes').then(function (fresh) {
+          state.data = fresh;
+          render();
+        });
+      })
+      .catch(function (err) {
+        if (err && err.status === 401) {
+          showLogin();
+          return;
+        }
+        var fieldEl = null;
+        if (err && err.field === 'voterName') fieldEl = els.addVoterName;
+        else if (err && err.field === 'targetName') fieldEl = els.addTargetName;
+        else if (err && err.field === 'message') fieldEl = els.addMessage;
+        showAddError((err && err.error) || '표를 추가하지 못했어요.', fieldEl);
+      })
+      .then(function () {
+        state.adding = false;
+        els.addVoteSubmit.disabled = false;
+        if (added) els.addTargetName.focus();
       });
   }
 

@@ -209,9 +209,11 @@ function toBool(value, fallback) {
 }
 
 // POST /api/votes 본문 검증. 문제가 있으면 { status, error, field?, code? }, 통과하면 { value }.
-export function validateVoteInput(body, settings) {
+// options.allowClosed=true 이면 마감(open !== true) 상태여도 검증을 통과시킨다. (관리자 전용 직접 추가에서만 사용)
+export function validateVoteInput(body, settings, options) {
   const src = body || {};
-  if (!settings || settings.open !== true) {
+  const allowClosed = !!(options && options.allowClosed);
+  if (!allowClosed && (!settings || settings.open !== true)) {
     return {
       status: 403,
       code: 'votes_closed',

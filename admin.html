@@ -104,6 +104,48 @@
               <button type="submit" class="btn-primary btn-submit" id="configSaveBtn">설정 저장</button>
             </form>
           </section>
+
+          <section class="card admin-card admin-add-card" aria-labelledby="addVoteHeading">
+            <h2 class="admin-card-title" id="addVoteHeading">
+              <span class="add-plus" aria-hidden="true">＋</span> 투표 직접 추가
+              <span class="admin-only-chip">관리자 전용 · 중복 허용</span>
+            </h2>
+            <p class="add-help">진행자가 참가자 투표를 대신 넣어요. 같은 사람·같은 닉네임으로 여러 번 넣어도 되고, 투표가 마감돼 있어도 추가돼요.</p>
+            <form id="addVoteForm" novalidate autocomplete="off">
+              <label class="check-inline" for="addAnon">
+                <input type="checkbox" id="addAnon">
+                <span class="check-inline-text">익명으로 등록</span>
+              </label>
+              <div class="field" id="addVoterField">
+                <label class="field-label" for="addVoterName">보낸 사람 닉네임</label>
+                <input type="text" class="text-input" id="addVoterName" maxlength="20" placeholder="보낸 사람 닉네임" autocomplete="off">
+              </div>
+              <div class="field">
+                <span class="field-label" id="addRoleLabel">구분</span>
+                <div class="admin-role-toggle" id="addRoleToggle" role="radiogroup" aria-labelledby="addRoleLabel">
+                  <label class="admin-role-opt role-leader" for="addRoleLeader">
+                    <input type="radio" name="addTargetRole" id="addRoleLeader" value="leader" class="admin-role-input">
+                    <span class="admin-role-emoji" aria-hidden="true">👑</span><span>리더</span>
+                  </label>
+                  <label class="admin-role-opt role-follower" for="addRoleFollower">
+                    <input type="radio" name="addTargetRole" id="addRoleFollower" value="follower" class="admin-role-input">
+                    <span class="admin-role-emoji" aria-hidden="true">🌹</span><span>팔뤄</span>
+                  </label>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="addTargetName">최애 닉네임</label>
+                <input type="text" class="text-input" id="addTargetName" maxlength="30" placeholder="최애 닉네임을 적어주세요" autocomplete="off">
+              </div>
+              <div class="field">
+                <label class="field-label" for="addMessage">한 마디 <span class="field-optional">(선택)</span></label>
+                <textarea class="text-area text-area-add" id="addMessage" rows="2" maxlength="300" placeholder="예: 무대 위에서 제일 빛났어요!"></textarea>
+              </div>
+              <div id="addVoteError" class="form-error" role="alert" hidden></div>
+              <div id="addVoteStatus" class="add-status" role="status" aria-live="polite" hidden></div>
+              <button type="submit" class="btn-primary btn-submit" id="addVoteSubmit">＋ 표 추가하기</button>
+            </form>
+          </section>
         </div>
 
         <div class="admin-col">

@@ -836,6 +836,184 @@ def run_live(browser):
     check("결과 페이지 별칭 반영 화면 콘솔 오류 없음", len(errors_r) == 0, errors_r)
     ctx_r.close()
 
+    # ---------- 10) 관리자 전용: 투표 직접 추가 (§ 원하는 만큼 같은 사람에게 중복 투표) ----------
+    code, res_before = api("GET", "/api/results")
+    t0 = res_before["totals"]
+    leader_before = next(e for e in res_before["rankings"]["leader"] if e["nameFirst"] == "스")
+    before_count = leader_before["count"]
+    before_total = t0["total"]
+
+    ctx_d, page_d, errors_d = new_page(browser, 1280, 900, 1)
+    page_d.goto(BASE + "/admin", wait_until="networkidle")
+    page_d.fill("#loginPassword", ADMIN_PW)
+    page_d.click("#loginBtn")
+    page_d.wait_for_selector("#dashboard:not([hidden])", timeout=8000)
+    page_d.wait_for_timeout(300)
+
+    add_head = " ".join(page_d.inner_text("#addVoteHeading").split())
+    check(
+        "관리자 페이지에 [+ 투표 직접 추가] 카드 (관리자 전용 · 중복 허용)",
+        page_d.locator("#addVoteForm").is_visible()
+        and "투표 직접 추가" in add_head
+        and "관리자 전용 · 중복 허용" in add_head
+        and page_d.inner_text("#addVoteSubmit") == "＋ 표 추가하기",
+        add_head,
+    )
+    check(
+        "직접 추가 폼 기본: 익명 해제 · 닉네임 입력칸 보임 · 리더/팔뤄 선택",
+        not page_d.is_checked("#addAnon")
+        and page_d.locator("#addVoterField").is_visible()
+        and page_d.locator("#addRoleLeader").count() == 1
+        and page_d.locator("#addRoleFollower").count() == 1,
+    )
+    page_d.evaluate("document.getElementById('toast').hidden = true")
+    page_d.wait_for_timeout(150)
+    page_d.screenshot(path=os.path.join(PREVIEWS, "preview-admin-desktop.png"), full_page=True)
+
+    page_d.click("label[for=addAnon]")
+    check(
+        "익명 체크 → 닉네임 입력칸 숨김/비활성",
+        page_d.is_checked("#addAnon") and page_d.locator("#addVoterField").is_hidden() and page_d.locator("#addVoterName").is_disabled(),
+    )
+    page_d.click("label[for=addAnon]")
+    check(
+        "익명 해제 → 닉네임 입력칸 복구",
+        not page_d.is_checked("#addAnon") and page_d.locator("#addVoterField").is_visible() and page_d.locator("#addVoterName").is_enabled(),
+    )
+
+    page_d.click("#addVoteSubmit")
+    page_d.wait_for_selector("#addVoteError:not([hidden])")
+    check("보낸 사람 없이 제출 → 안내 문구 + 포커스", page_d.inner_text("#addVoteError") == "보낸 사람 닉네임을 적어주세요." and page_d.evaluate("document.activeElement.id") == "addVoterName", page_d.inner_text("#addVoteError"))
+    page_d.fill("#addVoterName", "대리입력")
+    page_d.click("#addVoteSubmit")
+    page_d.wait_for_timeout(120)
+    check("구분 미선택 → 안내 문구", page_d.inner_text("#addVoteError") == "최애가 리더인지 팔뤄인지 골라주세요.", page_d.inner_text("#addVoteError"))
+    page_d.click("label[for=addRoleLeader]")
+    check("리더 선택 → 선택 스타일", page_d.locator("#addRoleToggle .role-leader.is-selected").count() == 1 and page_d.locator("#addRoleToggle .role-follower.is-selected").count() == 0)
+    page_d.click("#addVoteSubmit")
+    page_d.wait_for_timeout(120)
+    check("최애 미입력 → 안내 문구", page_d.inner_text("#addVoteError") == "최애 닉네임을 적어주세요.", page_d.inner_text("#addVoteError"))
+
+    # 첫 번째 대리 표
+    page_d.fill("#addVoterName", "대리입력")
+    page_d.fill("#addTargetName", "스윙보리")
+    page_d.fill("#addMessage", "관리자 대신 첫 번째 표")
+    page_d.click("#addVoteSubmit")
+    page_d.wait_for_selector("#addVoteStatus:not([hidden])", timeout=8000)
+    page_d.wait_for_function(f"document.querySelectorAll('.admin-vote').length === {before_total + 1}", timeout=8000)
+    page_d.wait_for_timeout(200)
+    status1 = " ".join(page_d.inner_text("#addVoteStatus").split())
+    first_item = " ".join(page_d.locator(".admin-vote").first.inner_text().split())
+    check(
+        "첫 번째 대리 표 추가 → 목록·KPI 즉시 새로고침 (+1 · 리더 +1)",
+        page_d.locator(".admin-vote").count() == before_total + 1
+        and page_d.inner_text("#adminKpiTotal") == str(t0["total"] + 1)
+        and page_d.inner_text("#adminKpiLeader") == str(t0["leader"] + 1)
+        and page_d.inner_text("#adminVoteCount") == str(before_total + 1),
+        (page_d.inner_text("#adminKpiTotal"), page_d.inner_text("#adminVoteCount")),
+    )
+    check("성공 메시지 표시 (추가 완료 · 대리입력 · 리더 → 스윙보리)", "추가 완료" in status1 and "대리입력" in status1 and "리더" in status1 and "스윙보리" in status1, status1)
+    check("성공 토스트 표시", "표를 추가했어요" in page_d.inner_text("#toast"), page_d.inner_text("#toast"))
+    check("목록 맨 위에 새 표 (대리입력 · 리더 · 스윙보리 · 한 마디)", "대리입력" in first_item and "스윙보리" in first_item and "리더" in first_item and "관리자 대신 첫 번째 표" in first_item, first_item)
+    check(
+        "추가 후 입력칸 초기화 (글자칸 비움 · 익명/구분 선택은 유지)",
+        page_d.input_value("#addVoterName") == ""
+        and page_d.input_value("#addTargetName") == ""
+        and page_d.input_value("#addMessage") == ""
+        and not page_d.is_checked("#addAnon")
+        and page_d.is_checked("#addRoleLeader")
+        and page_d.locator("#addVoteError").is_hidden(),
+    )
+
+    # 같은 닉네임·같은 최애로 두 번째 표 (연속 입력)
+    page_d.fill("#addVoterName", "대리입력")
+    page_d.fill("#addTargetName", "스윙보리")
+    page_d.fill("#addMessage", "관리자 대신 두 번째 표")
+    page_d.click("#addVoteSubmit")
+    page_d.wait_for_function(f"document.querySelectorAll('.admin-vote').length === {before_total + 2}", timeout=8000)
+    page_d.wait_for_timeout(200)
+    check(
+        "같은 닉네임·같은 최애로 연속 2표 추가 가능 (중복 차단 없음) → KPI 총 +2 · 리더 +2 · 한 마디 +2",
+        page_d.locator(".admin-vote").count() == before_total + 2
+        and page_d.inner_text("#adminKpiTotal") == str(t0["total"] + 2)
+        and page_d.inner_text("#adminKpiLeader") == str(t0["leader"] + 2)
+        and page_d.inner_text("#adminKpiFollower") == str(t0["follower"])
+        and page_d.inner_text("#adminKpiMessages") == str(t0["messages"] + 2),
+        [page_d.inner_text(s) for s in ("#adminKpiTotal", "#adminKpiLeader", "#adminKpiFollower", "#adminKpiMessages")],
+    )
+    check(
+        "목록 맨 위 두 표 모두 보낸 사람 '대리입력'",
+        page_d.locator(".admin-vote").nth(0).locator(".vote-voter").inner_text() == "대리입력"
+        and page_d.locator(".admin-vote").nth(1).locator(".vote-voter").inner_text() == "대리입력",
+    )
+
+    # 익명·팔뤄로 한 표 더
+    page_d.click("label[for=addAnon]")
+    page_d.click("label[for=addRoleFollower]")
+    page_d.fill("#addTargetName", "로즈스텝")
+    page_d.click("#addVoteSubmit")
+    page_d.wait_for_function(f"document.querySelectorAll('.admin-vote').length === {before_total + 3}", timeout=8000)
+    page_d.wait_for_timeout(200)
+    anon_item = " ".join(page_d.locator(".admin-vote").first.inner_text().split())
+    check(
+        "익명·팔뤄로 추가 → 목록 맨 위 익명 배지 · 🌹 팔뤄 · 로즈스텝 (한 마디 없음)",
+        page_d.locator(".admin-vote").first.locator(".badge-anon").count() == 1
+        and "팔뤄" in anon_item
+        and "로즈스텝" in anon_item
+        and "한 마디 없음" in anon_item,
+        anon_item,
+    )
+    check(
+        "익명·팔뤄 추가 후 KPI: 총 +3 · 리더 +2 · 팔뤄 +1",
+        page_d.inner_text("#adminKpiTotal") == str(t0["total"] + 3)
+        and page_d.inner_text("#adminKpiFollower") == str(t0["follower"] + 1),
+        [page_d.inner_text(s) for s in ("#adminKpiTotal", "#adminKpiLeader", "#adminKpiFollower", "#adminKpiMessages")],
+    )
+
+    # /api/results 반영
+    code, res_after = api("GET", "/api/results")
+    ta = res_after["totals"]
+    leader_after = next(e for e in res_after["rankings"]["leader"] if e["nameFirst"] == "스")
+    check(
+        "/api/results: 총 +3표 (리더 +2 · 팔뤄 +1 · 한 마디 +2)",
+        ta["total"] == t0["total"] + 3 and ta["leader"] == t0["leader"] + 2 and ta["follower"] == t0["follower"] + 1 and ta["messages"] == t0["messages"] + 2,
+        ta,
+    )
+    check(
+        "/api/results 리더 '스' 표 +2 (모자이크 '스●●●' 유지 · 원본 닉네임 미노출)",
+        leader_after["count"] == before_count + 2
+        and leader_after["nameMasked"] == "스●●●"
+        and leader_after["nameMaskCount"] == 3
+        and "스윙보리" not in json.dumps(res_after, ensure_ascii=False)
+        and "로즈스텝" not in json.dumps(res_after, ensure_ascii=False),
+        leader_after,
+    )
+
+    ctx_dr, page_dr, errors_dr = new_page(browser, 390, 844, 2)
+    page_dr.goto(BASE + "/results", wait_until="networkidle")
+    page_dr.wait_for_selector(".podium-card")
+    page_dr.wait_for_timeout(350)
+    lblock_d = page_dr.locator('.ranking-block[data-role="leader"]')
+    cards_d = lblock_d.locator(".podium-card")
+    se_card = None
+    for i in range(cards_d.count()):
+        if cards_d.nth(i).locator(".name-first").inner_text() == "스":
+            se_card = cards_d.nth(i)
+    se_text = " ".join(se_card.inner_text().split()) if se_card is not None else ""
+    check(
+        "/results 리더 '스●●●' 카드에 관리자 추가 2표 반영",
+        se_card is not None and se_card.locator(".name-mosaic i").count() == 3 and f"{before_count + 2}표" in se_text and "스윙보리" not in page_dr.content(),
+        se_text,
+    )
+    check("/results KPI 총 투표 수 = 관리자 추가 반영값", page_dr.inner_text("#kpiTotal") == str(t0["total"] + 3), page_dr.inner_text("#kpiTotal"))
+    check("결과 페이지(관리자 추가 반영) 콘솔 오류 없음", len(errors_dr) == 0, errors_dr)
+    ctx_dr.close()
+
+    code, data = api("POST", "/api/admin/votes", json={"isAnonymous": True, "targetRole": "leader", "targetName": "스윙보리"})
+    check("미인증 POST /api/admin/votes → 401", code == 401 and (data or {}).get("code") == "unauthorized", (code, data))
+    check("관리자 직접 추가 화면 콘솔 오류 없음", len(errors_d) == 0, errors_d)
+    ctx_d.close()
+
 
 def run_demo(browser):
     print("\n=== [B] 미리보기(데모) 모드 — /api 가 없는 localhost ===")
@@ -917,6 +1095,43 @@ def run_demo(browser):
     page.goto(DEMO_BASE + "/index.html", wait_until="networkidle")
     page.wait_for_timeout(300)
     check("데모: 투표 닫으면 투표 페이지가 마감 카드", page.locator("#closedPanel").is_visible() and page.locator("#voteSection").is_hidden())
+
+    # 데모: 관리자 직접 추가 (마감 상태에서도 가능 · 중복 허용)
+    page.goto(DEMO_BASE + "/admin.html", wait_until="networkidle")
+    page.wait_for_selector("#dashboard:not([hidden])", timeout=6000)
+    page.wait_for_timeout(200)
+    demo_before = page.locator(".admin-vote").count()
+    check("데모 관리자: 투표 마감 상태 · 직접 추가 폼 보임", page.inner_text("#openStateText") == "투표 마감됨" and page.locator("#addVoteForm").is_visible(), page.inner_text("#openStateText"))
+    page.fill("#addVoterName", "데모관리자")
+    page.click("label[for=addRoleLeader]")
+    page.fill("#addTargetName", "스윙보리")
+    page.fill("#addMessage", "데모 대리 표")
+    page.click("#addVoteSubmit")
+    page.wait_for_function(f"document.querySelectorAll('.admin-vote').length === {demo_before + 1}", timeout=6000)
+    page.wait_for_timeout(200)
+    check(
+        "데모 관리자 직접 추가: 마감 상태에서도 1표 추가 · 목록/KPI 갱신 · 입력칸 초기화",
+        page.locator(".admin-vote").count() == demo_before + 1
+        and page.inner_text("#adminKpiTotal") == str(demo_before + 1)
+        and page.input_value("#addVoterName") == ""
+        and "추가 완료" in page.inner_text("#addVoteStatus"),
+        page.inner_text("#addVoteStatus"),
+    )
+    page.fill("#addVoterName", "데모관리자")
+    page.fill("#addTargetName", "스윙보리")
+    page.click("#addVoteSubmit")
+    page.wait_for_function(f"document.querySelectorAll('.admin-vote').length === {demo_before + 2}", timeout=6000)
+    page.wait_for_timeout(200)
+    check("데모 관리자 직접 추가: 같은 닉네임으로 연속 2표", page.locator(".admin-vote").count() == demo_before + 2 and page.inner_text("#adminKpiTotal") == str(demo_before + 2), page.inner_text("#adminKpiTotal"))
+    page.goto(DEMO_BASE + "/results.html", wait_until="networkidle")
+    page.wait_for_selector(".podium-card")
+    page.wait_for_timeout(300)
+    lp1_after = " ".join(page.locator("#leaderPodium .podium-1").inner_text().split())
+    check(
+        "데모 /results에 관리자 추가 2표 반영 (스 8표 · 리더 9표 기준 88.9% · 실명 미노출)",
+        "8표" in lp1_after and "88.9%" in lp1_after and "스윙보리" not in page.content(),
+        lp1_after,
+    )
     ctx.close()
 
 

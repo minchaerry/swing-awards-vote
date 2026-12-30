@@ -53,6 +53,7 @@
 - `ADMIN_PASSWORD` 비밀번호로 보호 (HttpOnly + Secure + SameSite=Strict 서명 쿠키 12시간)
 - 대시보드: KPI 요약, **투표 열기/닫기**, **행사 타이틀·부제·공지·같은 사람 합치기(별칭) 수정**, 투표 내역 목록, **개별 삭제**(확인창), **CSV 다운로드**, 로그아웃
 - **같은 사람 합치기 (별칭)** — `aliases` 설정 textarea에 한 줄에 하나씩 `대표닉네임 = 별명1, 별명2` 형식으로 적으면 저장 즉시 대표 닉네임으로 합산됩니다(예: `기업사장 = 기사`). `#` 주석·빈 줄·`=` 없는 줄은 무시하고, 쉼표는 전각(`，`)도 허용합니다. 공백·대소문자·전각 변형은 기존 `target_key` 정규화가, 다른 표기는 별칭 규칙이 묶습니다. 리더/팔뤄 분리 집계는 그대로 유지되고, **원본 투표 행은 지워지지 않으며** 관리자 목록에는 원본 표기(`기사`) 옆에 작은 태그 `→ 기업사장`이 붙습니다. **공개 `GET /api/config`·`GET /api/results` 응답에는 `aliases`와 별칭 규칙·원본 별명을 절대 내려보내지 않습니다**(닉네임 스포일러 방지 — 공개 결과에는 합산된 대표 닉네임만 기존 방식으로 모자이크 처리).
+- **`+ 투표 직접 추가` (관리자 전용 · 중복 허용)** — 설정 카드 아래 카드에서 진행자가 참가자 투표를 대신 넣습니다(익명 체크 ↔ 보낸 사람 닉네임, 리더/팔뤄, 최애 닉네임, 한 마디(선택) → `표 추가하기`). 일반 투표와 달리 `av_voted` 쿠키를 검사하지 않고(쿠키도 발급/변경하지 않음) 닉네임 중복 검사도 하지 않으며, **투표가 마감(`open:false`) 상태여도 추가됩니다**. 입력값 검증 규칙은 일반 투표와 같습니다. 추가 성공 시 상단 통계·목록을 바로 새로고침하고 입력칸을 비워 연속 입력이 편합니다.
 - CSV 열: `번호, 보낸사람, 익명, 구분, 최애, 한마디, 보낸시각` (UTF-8 BOM → 엑셀에서 바로 열림)
 - 미리보기(데모) 모드에서는 **아무 비밀번호나 통과**합니다.
 
@@ -95,13 +96,13 @@ swing-awards-vote/
 │        ├─ logout.js              POST /api/admin/logout
 │        ├─ config.js              PUT  /api/admin/config
 │        └─ votes/
-│           ├─ index.js            GET  /api/admin/votes
+│           ├─ index.js            GET  /api/admin/votes · POST /api/admin/votes (진행자 전용 직접 추가)
 │           └─ [id].js             DELETE /api/admin/votes/:id
 ├─ tests/
 │  ├─ d1.mjs               로컬 테스트용 D1 어댑터 (Node 22 node:sqlite)
-│  ├─ api.test.mjs         API 단위/통합 테스트 35건
+│  ├─ api.test.mjs         API 단위/통합 테스트 60건
 │  ├─ serve.mjs            로컬 검증 서버 (정적 + 실제 Functions 모듈 실행)
-│  └─ e2e.py               Playwright E2E 115건 + 미리보기 스크린샷
+│  └─ e2e.py               Playwright E2E 210건 + 미리보기 스크린샷
 └─ previews/               미리보기 스크린샷 (로컬 전용, .gitignore)
 ```
 
@@ -172,6 +173,7 @@ Pages 프로젝트 → **Settings → Variables and Secrets → Add**:
 | POST | `/api/admin/login` | — | 비밀번호 확인 후 12시간 HttpOnly 서명 쿠키(`av_admin`) 발급 |
 | POST | `/api/admin/logout` | 쿠키 | 로그아웃 (쿠키 삭제) |
 | GET | `/api/admin/votes` | 관리자 | 전체 투표 내역(최신순) + 통계 + 설정 |
+| POST | `/api/admin/votes` | 관리자 | **진행자 전용 직접 추가** — 쿠키(`av_voted`)·닉네임 중복 검사·마감 상태를 모두 무시하고 1건 저장(201, `Set-Cookie` 없음). 검증 규칙은 `POST /api/votes`와 동일 |
 | DELETE | `/api/admin/votes/:id` | 관리자 | 투표 삭제 |
 | PUT | `/api/admin/config` | 관리자 | `title`·`subtitle`·`notice`·`open` 부분 수정 |
 
@@ -235,18 +237,18 @@ node tests/serve.mjs 8787 test-pass-1234
 ## 테스트
 
 ```bash
-# 1) API 검증 (Node 22+ · 실제 Functions 핸들러를 node:sqlite D1 어댑터로 실행) — 45개
+# 1) API 검증 (Node 22+ · 실제 Functions 핸들러를 node:sqlite D1 어댑터로 실행) — 60개
 node tests/api.test.mjs
 
 # 2) 문법 체크
 for f in demo.js common.js app.js results.js admin.js functions/_lib/*.js functions/api/*.js functions/api/admin/*.js "functions/api/admin/votes/[id].js" "functions/api/admin/votes/index.js"; do node --check "$f"; done
 
-# 3) E2E + 미리보기 스크린샷 (Python playwright + Chromium) — 166개
+# 3) E2E + 미리보기 스크린샷 (Python playwright + Chromium) — 210개
 python3 tests/e2e.py
 ```
 
-- `tests/api.test.mjs`: 익명/닉네임 배타성, 입력 검증, `target_key` 정규화 집계, 대표 표기 선택, 동률 순위, 한 마디 최신순, **닉네임 마스킹·익명 키·공개 응답 실명 비노출·관리자 실명 유지**, **중복 투표 방지(쿠키 `av_voted` · 닉네임 중복 · 익명 다수 · `alreadyVoted`)**, 관리자 인증·설정·열기/닫기·삭제, DB/비밀번호 누락 처리
-- `tests/e2e.py`: 모바일 390×844 투표 플로우 전체(체크박스 배타성·검증·중복 클릭 방지·완료 화면·**제출 후 재방문 잠금 카드·쿠키 잠금**), 결과 페이지(**리더·팔뤄 분리 랭킹·섹션별 기준 비율**·탭·계단형 시상식대·모바일 3열 배치·모자이크·실명 미노출·후보 필터·10초 자동 갱신·새로고침), 데스크톱 1280×800(**두 시상식대 2열 동시 노출**), 관리자(로그인·열기/닫기·설정·실명 노출·CSV·삭제·로그아웃), 데모 모드, OG 이미지 생성
+- `tests/api.test.mjs`: 익명/닉네임 배타성, 입력 검증, `target_key` 정규화 집계, 대표 표기 선택, 동률 순위, 한 마디 최신순, **닉네임 마스킹·익명 키·공개 응답 실명 비노출·관리자 실명 유지**, **중복 투표 방지(쿠키 `av_voted` · 닉네임 중복 · 익명 다수 · `alreadyVoted`)**, 관리자 인증·설정·열기/닫기·삭제, DB/비밀번호 누락 처리, **관리자 전용 직접 추가(`POST /api/admin/votes`): 미인증 401 · 같은 닉네임 연속 추가 · 쿠키/마감 상태 무시 · 별칭 합산 결과 반영 · 일반 투표 중복 차단 유지**
+- `tests/e2e.py`: 모바일 390×844 투표 플로우 전체(체크박스 배타성·검증·중복 클릭 방지·완료 화면·**제출 후 재방문 잠금 카드·쿠키 잠금**), 결과 페이지(**리더·팔뤄 분리 랭킹·섹션별 기준 비율**·탭·계단형 시상식대·모바일 3열 배치·모자이크·실명 미노출·후보 필터·10초 자동 갱신·새로고침), 데스크톱 1280×800(**두 시상식대 2열 동시 노출**), 관리자(로그인·열기/닫기·설정·실명 노출·CSV·삭제·로그아웃·**직접 추가로 같은 사람/같은 닉네임 2표 연속 → 목록·통계·`/results` 반영**), 데모 모드, OG 이미지 생성
 - 스크린샷은 `previews/`에 저장됩니다. (`previews/`는 저장소에 올리지 않습니다.)
 
 ## 동작 메모 · 주의사항

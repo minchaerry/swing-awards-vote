@@ -180,9 +180,10 @@
     return out;
   }
 
-  function validateVoteInput(body, settings) {
+  function validateVoteInput(body, settings, options) {
     var src = body || {};
-    if (!settings || settings.open !== true) {
+    var allowClosed = !!(options && options.allowClosed);
+    if (!allowClosed && (!settings || settings.open !== true)) {
       return {
         error: makeErr(403, '투표가 마감됐어요. 결과 페이지에서 결산을 볼 수 있어요.', { code: 'votes_closed' }),
       };
@@ -754,6 +755,27 @@
           rankings: aggAdmin.rankings,
           serverTime: nowIso(),
         };
+      }
+
+      // 진행자 전용 직접 추가: 쿠키·닉네임 중복·마감 상태를 무시한다. (실서버 POST /api/admin/votes 와 같은 규칙)
+      if (method === 'POST' && path === '/api/admin/votes') {
+        var addCheck = validateVoteInput(body, state.settings, { allowClosed: true });
+        if (addCheck.error) return { __error: addCheck.error };
+        var addValue = addCheck.value;
+        var addRow = {
+          id: state.nextId,
+          voter_name: addValue.voterName,
+          is_anonymous: addValue.isAnonymous ? 1 : 0,
+          target_role: addValue.targetRole,
+          target_name: addValue.targetName,
+          target_key: addValue.targetKey,
+          message: addValue.message,
+          created_at: nowIso(),
+        };
+        state.nextId += 1;
+        state.votes.push(addRow);
+        saveState(state);
+        return { ok: true, vote: mapVoteRow(addRow) };
       }
 
       var delMatch = path.match(/^\/api\/admin\/votes\/(\d+)$/);

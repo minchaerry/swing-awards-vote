@@ -26,6 +26,7 @@ const ROUTES = [
   { method: 'POST', re: /^\/api\/admin\/logout\/?$/, mod: '../functions/api/admin/logout.js', fn: 'onRequestPost' },
   { method: 'PUT', re: /^\/api\/admin\/config\/?$/, mod: '../functions/api/admin/config.js', fn: 'onRequestPut' },
   { method: 'GET', re: /^\/api\/admin\/votes\/?$/, mod: '../functions/api/admin/votes/index.js', fn: 'onRequestGet' },
+  { method: 'POST', re: /^\/api\/admin\/votes\/?$/, mod: '../functions/api/admin/votes/index.js', fn: 'onRequestPost' },
   {
     method: 'DELETE',
     re: /^\/api\/admin\/votes\/(\d+)\/?$/,
