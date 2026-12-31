@@ -150,7 +150,16 @@ def run_live(browser):
     check("히어로 타이틀 = 스프 어워드", page.inner_text("#eventTitle") == "스프 어워드")
     check("히어로 부제 = 최애 리더 · 팔뤄 투표", page.inner_text("#eventSubtitle") == "최애 리더 · 팔뤄 투표")
     meta = page.inner_text(".poster-meta")
-    check("포스터 메타 배지 (날짜 · 시각 · SWING TIME BAR)", "2026. 12. 31. (목)" in meta and "21:40 발표" in meta and "SWING TIME BAR" in meta, meta)
+    check("포스터 메타 배지 (날짜 · 발표 안내 · SWING TIME BAR)", "2026. 12. 31. (목)" in meta and "새해 카운트다운 이후 발표" in meta and "SWING TIME BAR" in meta, meta)
+    check("투표 마감 안내 — 투표는 12/31 23:59까지 진행", page.inner_text(".poster-deadline") == "투표는 12/31 23:59까지 진행", page.inner_text(".poster-deadline"))
+    meta_box = page.locator(".poster-meta").bounding_box()
+    deadline_box = page.locator(".poster-deadline").bounding_box()
+    check(
+        "모바일 390: 메타 배지·마감 안내 각각 한 줄로 화면 폭 안에 정돈",
+        meta_box and meta_box["height"] < 30 and meta_box["x"] >= 0 and meta_box["x"] + meta_box["width"] <= 390
+        and deadline_box and deadline_box["height"] < 26 and deadline_box["x"] >= 0 and deadline_box["x"] + deadline_box["width"] <= 390,
+        (meta_box, deadline_box),
+    )
     check("포스터 배경 — 딥 웜 블랙", page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(8, 6, 4)", page.evaluate("getComputedStyle(document.body).backgroundColor"))
     fonts_ok = page.evaluate("document.fonts.check('40px \"Great Vibes\"')")
     check("Great Vibes 스크립트 폰트 로드", fonts_ok)
@@ -444,6 +453,16 @@ def run_live(browser):
     check("모바일 팔뤄 시상식대 가로 배치: 2위 왼쪽 · 1위 오른쪽", fb2["x"] < fb1["x"] and abs((fb1["y"] + fb1["height"]) - (fb2["y"] + fb2["height"])) <= 2, (fb2, fb1))
     check("모바일 팔뤄 단상·카드 높이 계단: 1위 > 2위", fped1["height"] > fped2["height"] and fb1["height"] > fb2["height"], (fped1, fped2, fb1, fb2))
     check("모바일 결과 페이지 가로 넘침 없음 (390)", page.evaluate("document.documentElement.scrollWidth") == 390, page.evaluate("document.documentElement.scrollWidth"))
+    rmeta = page.inner_text(".results-header .poster-meta")
+    check("모바일 결과 헤더 — 새해 카운트다운 이후 발표 · 투표 마감 안내", "새해 카운트다운 이후 발표" in rmeta and "SWING TIME BAR" in rmeta and page.inner_text(".results-header .poster-deadline") == "투표는 12/31 23:59까지 진행", (rmeta, page.inner_text(".results-header .poster-deadline")))
+    rmeta_box = page.locator(".results-header .poster-meta").bounding_box()
+    rdeadline_box = page.locator(".results-header .poster-deadline").bounding_box()
+    check(
+        "모바일 390 결과: 메타 배지·마감 안내 각각 한 줄로 화면 폭 안에 정돈",
+        rmeta_box and rmeta_box["height"] < 30 and rmeta_box["x"] >= 0 and rmeta_box["x"] + rmeta_box["width"] <= 390
+        and rdeadline_box and rdeadline_box["height"] < 26 and rdeadline_box["x"] >= 0 and rdeadline_box["x"] + rdeadline_box["width"] <= 390,
+        (rmeta_box, rdeadline_box),
+    )
     overflow = page.evaluate("""() => {
       const out = [];
       document.querySelectorAll('.podium-card').forEach((card) => {
@@ -629,7 +648,7 @@ def run_live(browser):
         lb.locator(".podium-1 .podium-share").inner_text() == "57.1%" and fb.locator(".podium-1 .podium-share").inner_text() == "50%",
         (lb.locator(".podium-1 .podium-share").inner_text(), fb.locator(".podium-1 .podium-share").inner_text()),
     )
-    check("데스크톱 결과 헤더 — SWING FRIENDS 로고 · Goodbye 스크립트 · 스프 어워드 · 메타 배지", page.get_attribute(".results-header .poster-logo", "alt") == "SWING FRIENDS" and "Goodbye" in " ".join(page.inner_text(".results-header .poster-script").split()) and page.inner_text("#eventTitle") == "스프 어워드" and page.inner_text("#eventSubtitle") == "최애 리더 · 팔뤄 투표" and "21:40 발표" in page.inner_text(".results-header .poster-meta"))
+    check("데스크톱 결과 헤더 — SWING FRIENDS 로고 · Goodbye 스크립트 · 스프 어워드 · 메타 배지", page.get_attribute(".results-header .poster-logo", "alt") == "SWING FRIENDS" and "Goodbye" in " ".join(page.inner_text(".results-header .poster-script").split()) and page.inner_text("#eventTitle") == "스프 어워드" and page.inner_text("#eventSubtitle") == "최애 리더 · 팔뤄 투표" and "새해 카운트다운 이후 발표" in page.inner_text(".results-header .poster-meta") and page.inner_text(".results-header .poster-deadline") == "투표는 12/31 23:59까지 진행")
     check("데스크톱 결과 DOM에 실명 미노출", all(n not in page.content() for n in ("스윙보리", "피쉬테일", "린디루나", "재즈핸즈", "부기우기", "로즈스텝")))
     page.screenshot(path=os.path.join(PREVIEWS, "preview-results-desktop.png"), full_page=False)
     page.screenshot(path=os.path.join(PREVIEWS, "preview-results-desktop-full.png"), full_page=True)
@@ -1049,12 +1068,14 @@ def run_live(browser):
     page.wait_for_timeout(450)
     check("진행자 로그인 → 시상식 무대 열림 · 잠금 화면 숨김", page.locator("#revealStage").is_visible() and page.locator("#lockScreen").is_hidden())
     check(
-        "무대 공식 포스터 헤더 — SWING FRIENDS 로고 · Goodbye 스크립트 · 어워드 타이틀 · 날짜 · SWING TIME BAR",
+        "무대 공식 포스터 헤더 — SWING FRIENDS 로고 · Goodbye 스크립트 · 어워드 타이틀 · 날짜 · 새해 카운트다운 이후 발표 · SWING TIME BAR",
         page.get_attribute(".reveal-header .poster-logo", "alt") == "SWING FRIENDS"
         and " ".join(page.inner_text(".reveal-header .poster-script").split()) == "Goodbye 2026, Hello 2027"
         and page.inner_text("#revealEventTitle") == "2026 스윙프렌즈 연말파티"
         and "2026. 12. 31. (목)" in page.inner_text(".reveal-header .poster-meta")
-        and "SWING TIME BAR" in page.inner_text(".reveal-header .poster-meta"),
+        and "새해 카운트다운 이후 발표" in page.inner_text(".reveal-header .poster-meta")
+        and "SWING TIME BAR" in page.inner_text(".reveal-header .poster-meta")
+        and page.locator(".reveal-header .poster-deadline").count() == 0,
         page.inner_text(".reveal-header"),
     )
     check(
@@ -1501,7 +1522,7 @@ def make_og_image(browser):
       <span class="og-chip rose">🌹 최애 팔뤄</span>
       <span class="og-chip">💌 한 마디</span>
     </div>
-    <p class="og-foot">2026. 12. 31. (목) · 21:40 발표 · SWING TIME BAR</p>
+    <p class="og-foot">2026. 12. 31. (목) · 새해 카운트다운 이후 발표 · SWING TIME BAR</p>
   </div>
 </body></html>""",
             wait_until="networkidle",
