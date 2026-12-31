@@ -12,6 +12,7 @@ import functools
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1130,11 +1131,11 @@ def run_live(browser):
     )
     check("리더 1위 닉네임 전체 공개 — 스윙보리 (모자이크 없음)", page.locator("#leaderCard .reveal-name").all_inner_texts() == ["스윙보리"] and "●" not in lt_text, lt_text)
     check(
-        "리더 1위 전체 투표 수 대비 득표율 — 6/17 = 35.3% · 전체 17표 중 6표",
-        lt_pct == "35.3%" and page.inner_text("#leaderCard .reveal-total") == "전체 17표 중 6표",
-        (lt_pct, page.inner_text("#leaderCard .reveal-total")),
+        "리더 1위 전체 투표 수 대비 득표율 — 6/17 = 35.3% (득표 수 비노출)",
+        lt_pct == "35.3%" and page.locator("#leaderCard .reveal-total").count() == 0,
+        lt_pct,
     )
-    check("리더 부문 보조 표기 — (리더 부문 11표 중 54.5%)", page.inner_text("#leaderCard .reveal-role-note") == "(리더 부문 11표 중 54.5%)", page.inner_text("#leaderCard .reveal-role-note"))
+    check("리더 부문 보조 표기 — (리더 부문 54.5%)", page.inner_text("#leaderCard .reveal-role-note") == "(리더 부문 54.5%)", page.inner_text("#leaderCard .reveal-role-note"))
     check("리더 공개 시점에 팔뤄 실명은 아직 DOM에 없음", "피쉬테일" not in page.content() and "부기우기" not in page.content())
 
     # 팔뤄 공개
@@ -1148,11 +1149,18 @@ def run_live(browser):
         page.locator("#followerCard .reveal-name").all_inner_texts(),
     )
     check(
-        "팔뤄 1위 전체 투표 수 대비 득표율 — 3/17 = 17.6% · 전체 17표 중 3표",
-        ft_pct == "17.6%" and page.inner_text("#followerCard .reveal-total") == "전체 17표 중 3표",
-        (ft_pct, page.inner_text("#followerCard .reveal-total")),
+        "팔뤄 1위 전체 투표 수 대비 득표율 — 3/17 = 17.6% (득표 수 비노출)",
+        ft_pct == "17.6%" and page.locator("#followerCard .reveal-total").count() == 0,
+        ft_pct,
     )
-    check("팔뤄 부문 보조 표기 — (팔뤄 부문 6표 중 50%)", page.inner_text("#followerCard .reveal-role-note") == "(팔뤄 부문 6표 중 50%)", page.inner_text("#followerCard .reveal-role-note"))
+    check("팔뤄 부문 보조 표기 — (팔뤄 부문 50%)", page.inner_text("#followerCard .reveal-role-note") == "(팔뤄 부문 50%)", page.inner_text("#followerCard .reveal-role-note"))
+    stage_text = page.inner_text("#revealStage")
+    stage_html = page.inner_html("#revealStage")
+    check(
+        "공개 상태 화면·DOM에 득표 수(\\d+표) 미노출",
+        re.search(r"\d+\s*표", stage_text) is None and re.search(r"\d+\s*표", stage_html) is None,
+        (re.findall(r".{0,12}\d+\s*표.{0,8}", stage_text), re.findall(r".{0,12}\d+\s*표.{0,8}", stage_html)),
+    )
     check(
         "공개 후에도 딱 두 카드만 — 공동 1위 배지 · 전체 순위표 · 한 마디 피드 없음",
         page.locator(".reveal-tie-badge").count() == 0 and page.locator(".rank-list").count() == 0 and page.locator(".message-card").count() == 0,
@@ -1242,11 +1250,12 @@ def run_live(browser):
         (tie_names, " ".join(page.inner_text("#leaderCard").split())),
     )
     check(
-        "공동 1위 득표율 — 6/21 = 28.6% · 전체 21표 중 6표 · (리더 부문 15표 중 40%)",
+        "공동 1위 득표율 — 6/21 = 28.6% · (리더 부문 40%) · 득표 수 비노출",
         tie_pct == "28.6%"
-        and page.inner_text("#leaderCard .reveal-total") == "전체 21표 중 6표"
-        and page.inner_text("#leaderCard .reveal-role-note") == "(리더 부문 15표 중 40%)",
-        (tie_pct, page.inner_text("#leaderCard .reveal-total"), page.inner_text("#leaderCard .reveal-role-note")),
+        and page.locator("#leaderCard .reveal-total").count() == 0
+        and page.inner_text("#leaderCard .reveal-role-note") == "(리더 부문 40%)"
+        and re.search(r"\d+\s*표", page.inner_html("#revealStage")) is None,
+        (tie_pct, page.inner_text("#leaderCard .reveal-role-note")),
     )
     check(
         "동점이어도 팔뤄 카드는 그대로 · 1280×800 안에 넘침 없음",
@@ -1467,6 +1476,11 @@ def run_demo(browser):
         and demo_l_pct == "53.3%"
         and demo_f_pct == "20%",
         (demo_l_pct, demo_f_pct),
+    )
+    check(
+        "데모 발표 페이지: 공개 상태에 득표 수(\\d+표) 미노출",
+        re.search(r"\d+\s*표", page.inner_text("#revealStage")) is None and re.search(r"\d+\s*표", page.inner_html("#revealStage")) is None,
+        page.inner_text("#revealStage"),
     )
     ctx.close()
 

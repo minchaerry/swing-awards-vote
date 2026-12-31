@@ -267,7 +267,6 @@
       '<span class="reveal-pct-num">' + (shareAll === null ? '—' : String(shareAll)) + '</span>' +
       (shareAll === null ? '' : '<span class="reveal-pct-sign">%</span>') +
       '</p>';
-    html += '<p class="reveal-total">전체 ' + total + '표 중 ' + count + '표</p>';
     html +=
       '<div class="reveal-names">' +
       winners
@@ -277,7 +276,7 @@
         .join('') +
       '</div>';
     html +=
-      '<p class="reveal-role-note">(' + ROLE_META[role].name + ' 부문 ' + roleTotal + '표 중 ' + pctText(shareRole) + ')</p>';
+      '<p class="reveal-role-note">(' + ROLE_META[role].name + ' 부문 ' + pctText(shareRole) + ')</p>';
     html += '</div>';
     return html;
   }

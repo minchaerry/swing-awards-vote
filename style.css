@@ -3482,15 +3482,6 @@ body.page-reveal {
   color: var(--rose-soft);
 }
 
-.reveal-total {
-  margin-top: clamp(4px, 1.2vh, 14px);
-  font-size: clamp(13px, 2.2vh, 25px);
-  font-weight: 700;
-  color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-}
-
 .reveal-names {
   display: flex;
   flex-direction: column;
@@ -3714,11 +3705,6 @@ body.page-reveal {
 
   .reveal-pct-sign {
     font-size: 34px;
-  }
-
-  .reveal-total {
-    margin-top: 6px;
-    font-size: 15px;
   }
 
   .reveal-name {
